@@ -2,6 +2,7 @@
 import { html, useState, useEffect, Icon, Titre, Chargement, Vide, useCharge, Modal, ouvrir, Texte, Choix, Champ, Pastilles, erreur, toast, confirmer, demander, choisirFichier } from '../ui.js';
 import { sb, run, moi, liste, estAdmin, envoyerFichier, cheminEntreprise, urlFichier, blobFichier, ajouter, modifier, lire } from '../db.js';
 import { fmtDate, fmtTaille, extOf, matches, uuid, dayKey, fileSafe, telecharger, cls } from '../util.js';
+import { googlePret, chercherDrive, telechargerDrive, envoyerDrive } from '../google.js';
 
 const TYPES_RAPPORT = ['Rapport', 'Avis de passage', 'Fiche délai de rentrée'];
 const icone = d => { const e = extOf(d.nom) || extOf(d.chemin); return /jpe?g|png|webp|heic/.test(e) ? ['IMG', 'img'] : [e ? e.toUpperCase().slice(0, 4) : 'DOC', '']; };
@@ -18,6 +19,38 @@ export async function ajouterDocuments(fichiers, ratt = {}, type = 'Autre') {
   }
   return out;
 }
+// ---------- Google Drive : envoyer un document, ou en reprendre depuis le Drive ----------
+async function versDrive(d) {
+  try {
+    toast('Envoi vers Google Drive…');
+    const nom = d.nom.includes('.') ? d.nom : d.nom + '.' + extOf(d.chemin);
+    await envoyerDrive(await blobFichier('documents', d.chemin), nom);
+    toast('Envoyé dans ton Drive, dossier « Nuisible Express 34 (appli) »');
+  } catch (e) { erreur(e); }
+}
+function ChoixDrive({ fermer }) {
+  const [qq, setQ] = useState('');
+  const [l, setL] = useState(null);
+  const [sel, setSel] = useState([]);
+  const [att, setAtt] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const cherche = async () => { setMsg(null); setAtt(true); try { setL(await chercherDrive(qq.trim())); setSel([]); } catch (e) { setMsg(e.message || String(e)); } setAtt(false); };
+  useEffect(() => { cherche(); }, []);
+  const go = async () => {
+    setAtt(true);
+    try { const out = []; for (const f of l.filter(x => sel.includes(x.id))) out.push(await telechargerDrive(f)); fermer(out); }
+    catch (e) { erreur(e); setAtt(false); }
+  };
+  return html`<${Modal} titre="Choisir dans Google Drive" onClose=${() => fermer([])} large pied=${html`<button class="btn ghost" onClick=${() => fermer([])}>Annuler</button><button class="btn pri" disabled=${!sel.length || att} onClick=${go}>${att && sel.length ? 'Récupération…' : `Ajouter ${sel.length} fichier(s)`}</button>`}>
+    <div class="stack" style="gap:10px">
+      <form class="row" onSubmit=${e => { e.preventDefault(); cherche(); }}><input class="inp" type="search" placeholder="Nom du fichier (ex. D-2026-0054, Benmussa…)" value=${qq} onInput=${e => setQ(e.target.value)} style="flex:1;min-width:180px" /><button class="btn" disabled=${att}>Rechercher</button></form>
+      ${msg && html`<div class="err">${msg}</div>`}
+      ${!l ? html`<${Chargement} />` : l.length === 0 ? html`<${Vide}>Aucun fichier trouvé.<//>` : html`<div style="max-height:50vh;overflow:auto">${l.map(f => html`<label class="check" style="margin-bottom:6px"><input type="checkbox" checked=${sel.includes(f.id)} onChange=${() => setSel(sel.includes(f.id) ? sel.filter(x => x !== f.id) : [...sel, f.id])} />
+        <div><b>${f.name}</b><div class="small muted">${[fmtDate(f.modifiedTime), f.size && fmtTaille(+f.size)].filter(Boolean).join(' · ')}</div></div></label>`)}</div>`}
+    </div><//>`;
+}
+export const choisirDansDrive = () => ouvrir(ChoixDrive, {});
+
 async function renommer(d) {
   const n = await demander('Nouveau nom du document', { titre: 'Renommer', valeur: d.nom });
   if (!n || n === d.nom) return false;
@@ -33,6 +66,7 @@ function LigneDoc({ d, maj, client }) {
   return html`<div class="drow"><div class=${cls('dic', c)}>${ic}</div>
     <div style="min-width:0"><span class="dn">${d.nom}</span><span class="small muted">${[d.type_document, fmtDate(d.date_document), d.numero_facture && 'Facture ' + d.numero_facture, client, fmtTaille(d.taille_octets)].filter(Boolean).join(' · ')}</span></div>
     <div class="dacts"><button class="btn sm ghost" onClick=${() => ouvrirDoc(d)}>Ouvrir</button><button class="iconbtn" onClick=${() => telechargerDoc(d)} aria-label="Télécharger"><${Icon} n="dl" /></button>
+      ${googlePret() && html`<button class="iconbtn" title="Envoyer vers Google Drive" onClick=${() => versDrive(d)} aria-label="Envoyer vers Google Drive"><${Icon} n="up" /></button>`}
       ${estAdmin() && html`<button class="iconbtn" onClick=${async () => { try { if (await renommer(d)) maj(); } catch (e) { erreur(e); } }} aria-label="Renommer"><${Icon} n="pen" /></button>
         <button class="iconbtn" onClick=${async () => { try { if (await supprimerDoc(d)) maj(); } catch (e) { erreur(e); } }} aria-label="Supprimer"><${Icon} n="trash" /></button>`}</div></div>`;
 }
@@ -52,6 +86,12 @@ export function ListeDocuments({ filtre, rattachement }) {
     try { await ajouterDocuments(f, rattachement, type); toast(`${f.length} document(s) ajouté(s)`); recharger(); } catch (e) { erreur(e); }
     setAtt(false);
   };
+  const ajoutDrive = async () => {
+    const f = await choisirDansDrive(); if (!f?.length) return;
+    setAtt(true);
+    try { await ajouterDocuments(f, rattachement, type); toast(`${f.length} document(s) ajouté(s) depuis le Drive`); recharger(); } catch (e) { erreur(e); }
+    setAtt(false);
+  };
   const zip = async () => {
     if (!docs?.length) return;
     setAtt(true);
@@ -66,6 +106,7 @@ export function ListeDocuments({ filtre, rattachement }) {
   return html`<div class="stack" style="gap:10px">
     <div class="row"><select class="inp" style="max-width:220px" value=${type} onChange=${e => setType(e.target.value)} aria-label="Type de document">${(liste('type_document').length ? liste('type_document') : ['Autre']).map(t => html`<option selected=${t === type}>${t}</option>`)}</select>
       <button class="btn sm" disabled=${att} onClick=${ajout}><${Icon} n="up" />${att ? 'Envoi…' : 'Ajouter des fichiers'}</button>
+      ${googlePret() && html`<button class="btn sm ghost" disabled=${att} onClick=${ajoutDrive}><${Icon} n="up" />Depuis Google Drive</button>`}
       ${docs?.length > 1 && html`<button class="btn sm ghost" disabled=${att} onClick=${zip}><${Icon} n="dl" />Tout télécharger (.zip)</button>`}</div>
     ${!docs ? html`<${Chargement} />` : docs.length === 0 ? html`<${Vide}>Aucun document.<//>` : html`<div class="doclist">${docs.map(d => html`<${LigneDoc} d=${d} maj=${recharger} />`)}</div>`}
   </div>`;
@@ -130,5 +171,6 @@ export function Documents() {
         <button class="drop" disabled=${att} onClick=${async () => ajout(await choisirFichier({ multiple: true }))}
           onDragOver=${e => e.preventDefault()} onDrop=${e => { e.preventDefault(); ajout([...e.dataTransfer.files]); }}>
           <${Icon} n="up" /><b>${att ? 'Envoi en cours…' : 'Choisir ou glisser des fichiers'}</b><span class="small muted">Assurance, Certibiocide, modèles, contrats… Pour un client, passe par sa fiche.</span></button>
+        ${googlePret() && html`<button class="btn ghost" disabled=${att} onClick=${async () => ajout(await choisirDansDrive())}><${Icon} n="up" />Depuis Google Drive</button>`}
       </div></div>`;
 }

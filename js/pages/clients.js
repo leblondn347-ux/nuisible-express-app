@@ -4,6 +4,7 @@ import { sb, run, moi, ref, lire, estAdmin, corbeille, prestation } from '../db.
 import { adresseDe, nomClient } from '../data.js';
 import { matches, fmtDate, telHref, smsHref, mailHref, mapsHref, chercherAdresse, SOUS_TYPES, CONTRAT_STATUTS, debounce, telecharger, cls } from '../util.js';
 import { ListeDocuments } from './documents.js';
+import { googlePret, lireContactsGoogle } from '../google.js';
 
 export async function tousClients() {
   return lire('clients', () => run(sb.from('clients').select('*').is('supprime_le', null).order('nom_affiche').limit(5000)));
@@ -20,8 +21,9 @@ export function Clients() {
     (f === 'syn' && ['syndic', 'agence_immobiliere'].includes(c.sous_type))) && matches(qq, c.nom_affiche, c.ville, c.telephone, c.email, c.contact_nom, donneurs[c.donneur_ordre_id]?.nom_affiche));
   const nouveau = async () => { const c = await ouvrir(FormClient, {}); if (c) aller('client/' + c.id); };
   const importer = async () => { const n = await ouvrir(ImportContacts, {}); if (n) recharger(); };
+  const syncGoogle = async () => { const n = await ouvrir(SyncGoogle, {}); if (n) recharger(); };
   return html`
-    <${Titre} sur=${`${cl.length} client(s)`} em="clients" actions=${html`<button class="btn ghost" onClick=${importer}><${Icon} n="up" />Importer des contacts</button><button class="btn pri" onClick=${nouveau}><${Icon} n="plus" />Nouveau client</button>`}>Mes<//>
+    <${Titre} sur=${`${cl.length} client(s)`} em="clients" actions=${html`<button class="btn ghost" onClick=${syncGoogle}><${Icon} n="up" />Synchroniser Google Contacts</button><button class="btn ghost" onClick=${importer}><${Icon} n="up" />Importer un fichier</button><button class="btn pri" onClick=${nouveau}><${Icon} n="plus" />Nouveau client</button>`}>Mes<//>
     <div class="search"><input class="inp" type="search" placeholder="Rechercher un nom, une ville, un téléphone…" value=${qq} onInput=${e => setQ(e.target.value)} />
       <${Pastilles} multi=${false} valeurs=${f} onChange=${v => setF(v || 'tous')} options=${[['tous', 'Tous'], ['par', 'Particuliers'], ['pro', 'Professionnels'], ['syn', 'Syndics et agences']]} /></div>
     <div class="card" style="padding:8px 12px">
@@ -295,5 +297,66 @@ function ImportContacts({ fermer }) {
     : html`<div class="row between"><b>${liste.length} contact(s) trouvé(s)</b><button class="link" onClick=${() => setSel(sel.length === liste.length ? [] : liste.map((_, i) => i))}>${sel.length === liste.length ? 'Tout décocher' : 'Tout cocher'}</button></div>
       <div style="max-height:50vh;overflow:auto">${liste.map((x, i) => html`<label class="check" style="margin-bottom:6px"><input type="checkbox" checked=${sel.includes(i)} onChange=${() => setSel(sel.includes(i) ? sel.filter(y => y !== i) : [...sel, i])} />
         <div><b>${[x.nom, x.prenom].filter(Boolean).join(' ') || x.raison_sociale}</b><div class="small muted">${[x.telephone, x.email, x.ville].filter(Boolean).join(' · ')}</div></div></label>`)}</div>`}
+  <//>`;
+}
+
+// ---------- Synchronisation avec Google Contacts : l'utilisateur choisit qui importer, relançable à volonté ----------
+const CIVILITE = /^\s*(mr|m\.|monsieur|mme|madame|me|mlle|melle)\s+/i;
+function SyncGoogle({ fermer }) {
+  const [liste, setListe] = useState(null);
+  const [msg, setMsg] = useState(null);
+  const [att, setAtt] = useState(false);
+  const [qq, setQ] = useState('');
+  const [mrme, setMrme] = useState(false);
+  const [sel, setSel] = useState(new Set());
+  const chiffres = t => (t || '').replace(/\D/g, '').replace(/^33/, '0').slice(-9);
+  const charger = async () => {
+    setMsg(null); setAtt(true);
+    try {
+      const [g, ex] = await Promise.all([lireContactsGoogle(), run(sb.from('clients').select('google_contact_id,telephone,email').is('supprime_le', null))]);
+      const ids = new Set(ex.map(c => c.google_contact_id).filter(Boolean)), tels = new Set(ex.map(c => chiffres(c.telephone)).filter(Boolean)), mails = new Set(ex.map(c => (c.email || '').toLowerCase()).filter(Boolean));
+      setListe(g.map(x => ({ ...x, deja: ids.has(x.google_contact_id) || (x.telephone && tels.has(chiffres(x.telephone))) || (x.email && mails.has(x.email.toLowerCase())) })));
+      setSel(new Set());
+    } catch (e) { setMsg(e.message || String(e)); }
+    setAtt(false);
+  };
+  useEffect(() => { if (googlePret()) charger(); }, []);
+  const visibles = (liste || []).filter(x => (!mrme || /^\s*(mr|me)\b/i.test(x.affiche)) && matches(qq, x.affiche, x.telephone, x.email, x.ville));
+  const choisissables = visibles.filter(x => !x.deja);
+  const tous = choisissables.length > 0 && choisissables.every(x => sel.has(x.google_contact_id));
+  const basculer = id => { const n = new Set(sel); n.has(id) ? n.delete(id) : n.add(id); setSel(n); };
+  const go = async () => {
+    setAtt(true);
+    try {
+      const l = liste.filter(x => sel.has(x.google_contact_id));
+      const rows = l.map(x => {
+        const civ = (x.affiche.match(CIVILITE) || [])[1] || '';
+        const pro = !!x.raison_sociale && !x.nom && !x.prenom;
+        return { type: pro ? 'professionnel' : 'particulier', sous_type: pro ? 'societe' : null,
+          civilite: civ ? (/^(mr|m\.|monsieur)$/i.test(civ) ? 'M.' : 'Mme') : null,
+          nom: pro ? null : x.affiche.replace(CIVILITE, '').trim() || x.nom || x.telephone, prenom: null, raison_sociale: pro ? x.raison_sociale : null,
+          telephone: x.telephone || null, telephone_2: x.telephone_2 || null, email: x.email || null,
+          adresse: x.adresse || null, code_postal: x.code_postal || null, ville: x.ville || null, remarques: x.remarques || null,
+          google_contact_id: x.google_contact_id, source_import: 'google_contacts', cree_par: moi.profil?.id };
+      });
+      for (let i = 0; i < rows.length; i += 200) {
+        const cl = await run(sb.from('clients').insert(rows.slice(i, i + 200)).select('id,adresse,code_postal,ville'));
+        const sites = cl.filter(x => x.adresse).map(x => ({ client_id: x.id, nom: 'Adresse principale', adresse: x.adresse, code_postal: x.code_postal, ville: x.ville, principal: true }));
+        if (sites.length) await run(sb.from('sites').insert(sites));
+      }
+      toast(`${rows.length} contact(s) importé(s)`); fermer(rows.length || 1);
+    } catch (e) { erreur(e); setAtt(false); }
+  };
+  if (!googlePret()) return html`<${Modal} titre="Synchroniser Google Contacts" onClose=${() => fermer(0)}>
+    <div class="infobox">La connexion Google n'est pas encore réglée. Claude la règle avec toi une seule fois, ensuite ce bouton affiche directement tes contacts Google.</div><//>`;
+  return html`<${Modal} titre="Synchroniser Google Contacts" onClose=${() => fermer(0)} large pied=${liste && html`<button class="btn ghost" onClick=${() => fermer(0)}>Annuler</button><button class="btn pri" disabled=${!sel.size || att} onClick=${go}>Importer ${sel.size} contact(s)</button>`}>
+    ${msg && html`<div class="err">${msg} <button class="link" onClick=${charger}>Réessayer</button></div>`}
+    ${!liste ? (att ? html`<${Chargement} />` : html`<button class="btn pri" onClick=${charger}>Se connecter à Google</button>`) : html`<div class="stack" style="gap:10px">
+      <div class="row"><input class="inp" type="search" placeholder="Rechercher un nom, un téléphone, une ville…" value=${qq} onInput=${e => setQ(e.target.value)} style="flex:1;min-width:180px" />
+        <label class="check"><input type="checkbox" checked=${mrme} onChange=${() => setMrme(!mrme)} />Seulement « Mr » et « Me »</label></div>
+      <div class="row between"><span class="small muted">${liste.length} contacts Google · ${liste.filter(x => x.deja).length} déjà dans l'appli</span>
+        <button class="link" disabled=${!choisissables.length} onClick=${() => { const n = new Set(sel); choisissables.forEach(x => (tous ? n.delete(x.google_contact_id) : n.add(x.google_contact_id))); setSel(n); }}>${tous ? 'Tout décocher' : 'Tout cocher'}</button></div>
+      <div style="max-height:50vh;overflow:auto">${visibles.length === 0 ? html`<${Vide}>Aucun contact ne correspond.<//>` : visibles.map(x => html`<label class="check" style=${`margin-bottom:6px${x.deja ? ';opacity:.55' : ''}`}><input type="checkbox" disabled=${x.deja} checked=${x.deja || sel.has(x.google_contact_id)} onChange=${() => basculer(x.google_contact_id)} />
+        <div><b>${x.affiche}</b>${x.deja && html` <span class="small muted">· déjà dans l'appli</span>`}<div class="small muted">${[x.telephone, x.email, x.ville].filter(Boolean).join(' · ')}</div></div></label>`)}</div></div>`}
   <//>`;
 }
