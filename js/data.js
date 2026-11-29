@@ -52,10 +52,10 @@ export const nomClient = c => c ? (c.nom_affiche || c.raison_sociale || [c.nom, 
 export const adresseDe = o => o ? [o.adresse, o.complement_adresse, [o.code_postal, o.ville].filter(Boolean).join(' ')].filter(Boolean).join(', ') : '';
 
 // Dossier + passage : création d'une intervention
-export async function creerIntervention({ client_id, site_id, prestation_code, nuisibles = [], titre, description, ordre_service, devis_abby, reference,
+export async function creerIntervention({ client_id, site_id, prestation_code, nuisibles = [], titre, description, ordre_service, devis_abby, devis_statut, montant_ht, reference,
   jour, heure, duree = 60, nature, produits_prevus = [], materiel_a_prevoir, delai_rentree_requis, technicien_id, enDirect, details = {}, position }) {
   const dossier = await run(sb.from('dossiers').insert({ client_id, site_id: site_id || null, prestation_code, titre: titre || null, description: description || null,
-    ordre_service: ordre_service || null, devis_abby: devis_abby || null, reference: reference || null, responsable_id: technicien_id || moi.profil?.id, cree_par: moi.profil?.id }).select().single());
+    ordre_service: ordre_service || null, devis_abby: devis_abby || null, devis_statut: devis_statut || 'en_cours', montant_ht: montant_ht === '' || montant_ht == null ? null : +String(montant_ht).replace(',', '.'), reference: reference || null, responsable_id: technicien_id || moi.profil?.id, cree_par: moi.profil?.id }).select().single());
   if (nuisibles.length) await run(sb.from('dossiers_nuisibles').insert(nuisibles.map(n => ({ dossier_id: dossier.id, nuisible_id: n }))));
   const debut = enDirect ? new Date().toISOString() : (jour ? isoFrom(jour, heure) : null);
   const passage = await run(sb.from('passages').insert({

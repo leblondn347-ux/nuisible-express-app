@@ -1,5 +1,5 @@
 // Planning : semaine (ordinateur), jour par jour (téléphone), passages à planifier
-import { html, useState, Icon, Titre, Statut, Chargement, Vide, useCharge, Modal, ouvrir, Texte, erreur, toast, aller } from '../ui.js';
+import { html, useState, Icon, Titre, Statut, Chargement, Vide, useCharge, Modal, ouvrir, Texte, ChoixDuree, erreur, toast, aller } from '../ui.js';
 import { sb, run, ref, moi, modifier, estAdmin, nomTech } from '../db.js';
 import { passagesPeriode, aPlanifier, materiel, lireFiltreTech, ecrireFiltreTech, filtrerTech, rdvPerso, persoDuJour } from '../data.js';
 import { fmtTime, fmtDate, addDays, startOfWeek, dayKey, JOURS, MOIS, today, isoFrom, timeKey, cls, mapsHref } from '../util.js';
@@ -115,7 +115,7 @@ export function FenetrePlanifier({ p, fermer }) {
     <div class="form">
       <${Texte} label="Jour" type="date" value=${jour} onInput=${setJour} />
       <${Texte} label="Heure" type="time" value=${heure} onInput=${setHeure} />
-      <${Texte} label="Durée prévue (minutes)" type="number" min="15" step="15" value=${duree} onInput=${v => setDuree(+v || 60)} />
+      <${ChoixDuree} label="Durée prévue" value=${duree} onChange=${setDuree} />
     </div><//>`;
 }
 

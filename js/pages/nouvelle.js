@@ -1,9 +1,9 @@
 // Nouvelle intervention (ou intervention en direct, sur place)
-import { html, useState, useEffect, Icon, Titre, Chargement, Texte, Choix, TexteListe, Champ, Pastilles, Bascule, erreur, toast, aller, useRefData } from '../ui.js';
+import { html, useState, useEffect, Icon, Titre, Chargement, Texte, Choix, TexteListe, Champ, Pastilles, Bascule, ChoixDuree, erreur, toast, aller, ouvrir, useRefData } from '../ui.js';
 import { sb, run, moi, ref, liste, prestation, estAdmin, nomTech } from '../db.js';
 import { creerIntervention, adresseDe } from '../data.js';
-import { ChampsClient } from './clients.js';
-import { matches, today, position, adresseDepuisPosition, chercherAdresse, debounce, SOUS_TYPES, cls } from '../util.js';
+import { ChampsClient, FormSite } from './clients.js';
+import { matches, today, position, adresseDepuisPosition, chercherAdresse, debounce, SOUS_TYPES, DEVIS_STATUTS, cls } from '../util.js';
 
 // Produits proposés selon les nuisibles ciblés (y compris sous-catégories et catégorie parente)
 export function produitsPour(nuisIds) {
@@ -13,12 +13,22 @@ export function produitsPour(nuisIds) {
   const prods = new Set(ref.prodNuis.filter(pn => ids.has(pn.nuisible_id)).map(pn => pn.produit_id));
   return ref.produits.filter(p => prods.has(p.id) && p.actif);
 }
+// Contrat HACCP : dératisation + traitement gel blattes obligatoires (cochés d'office)
+export const HACCP = 'contrat_haccp';
+export const AIDE_HACCP = 'Contrat HACCP : la dératisation et le traitement gel contre les blattes sont inclus d’office. Tu peux ajouter d’autres nuisibles.';
+export function defautsPresta(code) {
+  if (code !== HACCP) return { nuisibles: [], produits: [] };
+  const nuisibles = ref.nuisibles.filter(n => !n.parent_id && /^(rats|souris|blattes)$/i.test(n.nom)).map(n => n.id);
+  const produits = ref.produits.filter(p => p.actif && /gel/i.test(p.nom_usuel || p.nom) && /blatt/i.test(p.nom_usuel || p.nom)).map(p => p.id);
+  return { nuisibles, produits };
+}
 export const nomProduit = p => p ? (p.nom_usuel || p.nom) : '';
 
 // Choix en cascade : catégories puis sous-catégories de nuisibles
 export function ChoixNuisibles({ presta, valeurs, onChange }) {
   const p = prestation(presta);
-  const parents = ref.nuisibles.filter(n => n.prestation_code === presta && !n.parent_id);
+  const codes = presta === HACCP ? ['deratisation', 'desinsectisation'] : [presta];
+  const parents = ref.nuisibles.filter(n => codes.includes(n.prestation_code) && !n.parent_id);
   if (!parents.length) return html`<p class="small muted">Pas de nuisible à préciser pour cette prestation.</p>`;
   return html`<div class="stack" style="gap:8px">
     <${Pastilles} couleur=${p.couleur} valeurs=${valeurs} onChange=${onChange} options=${parents.map(n => [n.id, n.nom])} />
@@ -27,6 +37,20 @@ export function ChoixNuisibles({ presta, valeurs, onChange }) {
       return subs.length > 0 && html`<div class="row small" style="gap:6px"><span class="muted">${par.nom} :</span>
         <${Pastilles} couleur=${p.couleur} valeurs=${valeurs} onChange=${onChange} options=${subs.map(n => [n.id, n.nom])} /></div>`;
     })}</div>`;
+}
+
+// Adresse d'un lieu d'intervention (avec propositions d'adresses)
+export function ChampsLieu({ l, set }) {
+  const [sugg, setSugg] = useState([]);
+  const cherche = useState(() => debounce(async t => setSugg(await chercherAdresse(t)), 350))[0];
+  const ch = k => v => set({ ...l, [k]: v });
+  return html`<div class="form" style="margin-top:8px">
+    <${Texte} label="Nom du lieu" full value=${l.nom} onInput=${ch('nom')} placeholder="ex. Chantier Lattes, magasin, entrepôt…" />
+    <${Champ} label="Adresse d'intervention *" full><input class="inp" value=${l.adresse || ''} autocomplete="off" placeholder="Commence à taper l'adresse…" onInput=${e => { ch('adresse')(e.target.value); cherche(e.target.value); }} />
+      ${sugg.length > 0 && html`<div class="sugg">${sugg.map(a => html`<button type="button" onClick=${() => { set({ ...l, adresse: a.adresse, code_postal: a.code_postal, ville: a.ville, latitude: a.lat, longitude: a.lng }); setSugg([]); }}>${a.label}</button>`)}</div>`}<//>
+    <${Texte} label="Code postal" value=${l.code_postal} onInput=${ch('code_postal')} /><${Texte} label="Ville" value=${l.ville} onInput=${ch('ville')} />
+    <${Texte} label="Contact sur place" value=${l.contact_sur_place} onInput=${ch('contact_sur_place')} /><${Texte} label="Téléphone sur place" type="tel" value=${l.telephone_sur_place} onInput=${ch('telephone_sur_place')} />
+  </div>`;
 }
 
 export function ChoixProduits({ nuisibles, valeurs, onChange }) {
@@ -52,7 +76,7 @@ export function NouvelleIntervention({ q }) {
   const [nc, setNc] = useState({ type: 'particulier', canal_confirmation: 'email' });
   const [suggA, setSuggA] = useState([]);
   const [geo, setGeo] = useState(null);
-  const [f, setF] = useState({ prestation_code: 'deratisation', nuisibles: [], produits: [], jour: q.jour || today(), heure: '09:00', duree: 60, nature: '', ordre_service: '', devis_abby: '', titre: '', materiel: '', delai: false, details: {} });
+  const [f, setF] = useState({ prestation_code: 'deratisation', nuisibles: [], produits: [], jour: q.jour || today(), heure: '09:00', duree: 60, nature: '', ordre_service: '', devis_abby: '', devis_statut: 'en_cours', montant_ht: '', titre: '', materiel: '', delai: false, details: {} });
   const [att, setAtt] = useState(false);
   const set = k => v => setF(x => ({ ...x, [k]: v }));
   const setN = k => v => setNc(x => ({ ...x, [k]: v }));
@@ -79,6 +103,11 @@ export function NouvelleIntervention({ q }) {
     const { data } = await sb.from('sites').select('*').eq('client_id', c.id).is('supprime_le', null).order('principal', { ascending: false });
     setSites(data || []); setSiteId(data?.[0]?.id || null);
   }
+  // Lieu différent du siège (chantier, magasin, autre bâtiment…) : il est ajouté aux lieux du client
+  const autreLieu = async () => {
+    const s = await ouvrir(FormSite, { client });
+    if (s?.id) { setSites(x => [...x, s]); setSiteId(s.id); }
+  };
   const proches = (() => {
     if (!geo?.p || !clients) return [];
     const d = c => c.latitude ? Math.hypot(c.latitude - geo.p.lat, (c.longitude - geo.p.lng) * 0.73) : 9;
@@ -90,6 +119,7 @@ export function NouvelleIntervention({ q }) {
   const go = async () => {
     if (!client && !nouveau) return toast('Choisis ou crée un client.', true);
     if (nouveau && !(nc.nom || nc.raison_sociale)) return toast('Indique le nom du nouveau client.', true);
+    if (nouveau && nc.lieuAutre && !nc.lieuAutre.adresse) return toast("Indique l'adresse du lieu d'intervention.", true);
     setAtt(true);
     try {
       let cid = client?.id, sid = siteId;
@@ -100,9 +130,12 @@ export function NouvelleIntervention({ q }) {
           ville: nc.ville || null, latitude: nc.latitude || null, longitude: nc.longitude || null, remarques: nc.remarques || null, canal_confirmation: nc.canal_confirmation || 'email',
           donneur_ordre_id: nc.donneur_ordre_id || null, cree_par: moi.profil?.id }).select().single());
         cid = c.id;
-        if (c.adresse) sid = (await run(sb.from('sites').insert({ client_id: c.id, nom: 'Adresse principale', adresse: c.adresse, complement_adresse: c.complement_adresse, code_postal: c.code_postal, ville: c.ville, latitude: c.latitude, longitude: c.longitude, principal: true }).select().single())).id;
+        if (c.adresse) sid = (await run(sb.from('sites').insert({ client_id: c.id, nom: pro && nc.lieuAutre ? 'Siège' : 'Adresse principale', adresse: c.adresse, complement_adresse: c.complement_adresse, code_postal: c.code_postal, ville: c.ville, latitude: c.latitude, longitude: c.longitude, principal: true }).select().single())).id;
+        const la = nc.lieuAutre;
+        if (la?.adresse) sid = (await run(sb.from('sites').insert({ client_id: c.id, nom: la.nom || "Lieu d'intervention", adresse: la.adresse, code_postal: la.code_postal || null, ville: la.ville || null, latitude: la.latitude || null, longitude: la.longitude || null,
+          contact_sur_place: la.contact_sur_place || null, telephone_sur_place: la.telephone_sur_place || null, principal: !c.adresse }).select().single())).id;
       }
-      const { passage } = await creerIntervention({ client_id: cid, site_id: sid, prestation_code: f.prestation_code, nuisibles: f.nuisibles, titre: f.titre, ordre_service: f.ordre_service, devis_abby: f.devis_abby,
+      const { passage } = await creerIntervention({ client_id: cid, site_id: sid, prestation_code: f.prestation_code, nuisibles: f.nuisibles, titre: f.titre, ordre_service: f.ordre_service, devis_abby: f.devis_abby, devis_statut: f.devis_statut, montant_ht: f.montant_ht,
         jour: f.jour, heure: f.heure, duree: f.duree, nature: f.nature, produits_prevus: f.produits, materiel_a_prevoir: f.materiel, delai_rentree_requis: f.delai, technicien_id: f.technicien_id || null, enDirect: direct, details: f.details, position: geo?.p });
       toast(direct ? 'Intervention démarrée' : 'Intervention créée');
       aller('intervention/' + passage.id);
@@ -118,17 +151,21 @@ export function NouvelleIntervention({ q }) {
       <div class="stack">
         <div class="card stack"><h3>1 · Client</h3>
           ${client ? html`<div class="selbox"><div><b>${client.nom_affiche}</b><div class="small muted">${[client.ville, client.telephone].filter(Boolean).join(' · ')}</div></div><button class="link" onClick=${() => { setClient(null); setSites([]); }}>Changer</button></div>
-            ${sites.length > 1 && html`<${Choix} label="Lieu d'intervention" vide=${false} value=${siteId} onChange=${setSiteId} options=${sites.map(s => [s.id, (s.nom ? s.nom + ' — ' : '') + adresseDe(s)])} />`}
-            ${sites.length === 0 && html`<p class="small muted" style="margin:0">Ce client n'a pas encore de lieu enregistré : tu pourras l'ajouter depuis sa fiche.</p>`}`
+            ${sites.length > 0 && html`<${Choix} label="Lieu d'intervention" vide=${false} value=${siteId} onChange=${setSiteId} options=${sites.map(s => [s.id, (s.nom ? s.nom + ' — ' : '') + adresseDe(s)])} />`}
+            ${sites.length === 0 && html`<p class="small muted" style="margin:0">Ce client n'a pas encore de lieu enregistré : l'adresse de sa fiche sera utilisée.</p>`}
+            <button type="button" class="btn sm ghost" style="align-self:flex-start" onClick=${autreLieu}><${Icon} n="pin" />Autre adresse d'intervention</button>`
           : nouveau ? html`<div class="newcl"><div class="row between"><b>Nouveau client</b><button class="link" onClick=${() => setNouveau(false)}>Chercher un client existant</button></div>
-              <${ChampsClient} c=${nc} set=${setN} pros=${(clients || []).filter(c => c.type === 'professionnel')} sugg=${suggA} setSugg=${setSuggA} cherche=${chercheA} /></div>`
+              <${ChampsClient} c=${nc} set=${setN} pros=${(clients || []).filter(c => c.type === 'professionnel')} sugg=${suggA} setSugg=${setSuggA} cherche=${chercheA} />
+              <${Bascule} on=${!!nc.lieuAutre} onChange=${v => setN('lieuAutre')(v ? {} : null)} label="Le lieu d'intervention est à une autre adresse" aide="Par exemple : l'adresse ci-dessus est le siège, l'intervention a lieu sur un chantier ou un autre site." />
+              ${nc.lieuAutre && html`<${ChampsLieu} l=${nc.lieuAutre} set=${v => setN('lieuAutre')(v)} />`}</div>`
           : html`<div><input class="inp" type="search" placeholder="Nom, ville ou téléphone du client…" value=${rq} onInput=${e => setRq(e.target.value)} autofocus=${!direct} />
               ${resultats.length > 0 && html`<div class="sugg">${resultats.map(c => html`<button onClick=${() => choisir(c)}><b>${c.nom_affiche}</b> <span class="muted">${[c.ville, c.sous_type && SOUS_TYPES[c.sous_type]].filter(Boolean).join(' · ')}</span></button>`)}</div>`}
               ${rq.length >= 2 && clients && !resultats.length && html`<p class="small muted">Aucun client trouvé.</p>`}</div>
             <button class="btn ghost" onClick=${() => { setNouveau(true); if (rq) setNc(x => ({ ...x, nom: rq })); }}><${Icon} n="plus" />Créer un nouveau client</button>`}
         </div>
         <div class="card stack"><h3>2 · Prestation</h3>
-          <div class="prest">${ref.prestations.map(p => html`<button type="button" style=${`--c:${p.couleur}`} aria-pressed=${f.prestation_code === p.code} onClick=${() => setF(x => ({ ...x, prestation_code: p.code, nuisibles: [], produits: [] }))}><span class="dot" style=${`background:${p.couleur}`}></span>${p.nom}</button>`)}</div>
+          <div class="prest">${ref.prestations.map(p => html`<button type="button" style=${`--c:${p.couleur}`} aria-pressed=${f.prestation_code === p.code} onClick=${() => setF(x => ({ ...x, prestation_code: p.code, ...defautsPresta(p.code) }))}><span class="dot" style=${`background:${p.couleur}`}></span>${p.nom}</button>`)}</div>
+          ${f.prestation_code === HACCP && html`<p class="small muted" style="margin:0">${AIDE_HACCP}</p>`}
           <${Champ} label="Nuisible(s) ciblé(s)"><${ChoixNuisibles} presta=${f.prestation_code} valeurs=${f.nuisibles} onChange=${set('nuisibles')} /><//>
           ${(presta.a_des_biocides || produitsPour(f.nuisibles).length > 0) && html`<${Champ} label="Produit(s) prévu(s)"><${ChoixProduits} nuisibles=${f.nuisibles} valeurs=${f.produits} onChange=${set('produits')} /><//>`}
           ${f.prestation_code === 'travaux_hauteur' && html`<div class="form">
@@ -144,11 +181,13 @@ export function NouvelleIntervention({ q }) {
         <div class="card stack"><h3>3 · ${direct ? 'Détails' : 'Rendez-vous'}</h3>
           <div class="form">
             ${!direct && html`<${Texte} label="Jour" type="date" value=${f.jour} onInput=${set('jour')} /><${Texte} label="Heure" type="time" value=${f.heure} onInput=${set('heure')} />
-              <${Texte} label="Durée (minutes)" type="number" min="15" step="15" value=${f.duree} onInput=${v => set('duree')(+v || 60)} />`}
+              <${ChoixDuree} label="Durée prévue" value=${f.duree} onChange=${set('duree')} />`}
             ${estAdmin() && ref.profils.filter(x => x.actif !== false).length > 1 && html`<${Choix} label="Technicien" value=${f.technicien_id || moi.profil?.id} onChange=${set('technicien_id')} options=${ref.profils.filter(x => x.actif !== false).map(x => [x.id, nomTech(x.id)])} />`}
             <${TexteListe} label="Nature du passage" value=${f.nature} onInput=${set('nature')} options=${liste('nature_passage')} placeholder="Pose, contrôle, curatif…" />
             <${Texte} label="N° ordre de service" value=${f.ordre_service} onInput=${set('ordre_service')} hint="Donné par le syndic ou l'assureur" />
             <${Texte} label="N° devis Abby" value=${f.devis_abby} onInput=${set('devis_abby')} />
+            <${Choix} label="Statut du devis" vide=${false} value=${f.devis_statut} onChange=${set('devis_statut')} options=${Object.entries(DEVIS_STATUTS).map(([k, [l]]) => [k, l.replace('Devis ', '')])} />
+            <${Texte} label="Montant HT (€)" type="number" step="0.01" value=${f.montant_ht} onInput=${set('montant_ht')} hint="Pour info : la facture reste dans Abby" />
             <${Texte} label="Objet / demande du client" full rows="2" value=${f.titre} onInput=${set('titre')} />
             <${Texte} label="Matériel à prévoir" full value=${f.materiel} onInput=${set('materiel')} placeholder="ex. échelle, 10 boîtes, gel…" />
           </div>

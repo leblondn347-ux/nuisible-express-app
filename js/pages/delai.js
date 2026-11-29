@@ -13,7 +13,7 @@ export function valeursDelai(d, p) {
   const prods = d.produits.map(l => produit(l.produit_id)).filter(Boolean);
   const heures = Math.max(0, ...prods.map(x => +x.delai_rentree_heures || 0));
   const debut = p.arrivee_le || p.debut_prevu || new Date().toISOString();
-  const presta = { desinsectisation: 'Désinsectisation', deratisation: 'Dératisation', desinfection: 'Désinfection' }[dossier.prestation_code] || 'Autre';
+  const presta = { desinsectisation: 'Désinsectisation', deratisation: 'Dératisation', desinfection: 'Désinfection', contrat_haccp: 'Contrat HACCP (dératisation + désinsectisation)' }[dossier.prestation_code] || 'Autre';
   return {
     date: v.date || dayKey(debut), heure: v.heure || timeKey(debut), facture_devis: v.facture_devis ?? (p.facture_abby || dossier.facture_abby || dossier.devis_abby || ''),
     nom: v.nom ?? client.nom_affiche, adresse: v.adresse ?? adresseDe(site || client), telephone: v.telephone ?? (client.telephone || ''), contact: v.contact ?? (site?.contact_sur_place || client.contact_nom || ''),
