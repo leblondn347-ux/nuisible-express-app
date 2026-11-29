@@ -100,6 +100,9 @@ export const position = (timeout = 10000) => new Promise(res => {
 
 // Adresse <-> position : service public gratuit de la Base Adresse Nationale
 // Statut d'un devis (Abby) : en cours, accepté ou refusé
+// Visite pour faire un devis : rendez-vous à part, avec sa propre couleur dans le planning
+export const VISITE_DEVIS = { couleur: '#D6337A', nom: 'Visite devis' };
+export const marquerVisite = p => p?.visite_devis ? { ...p, couleur: VISITE_DEVIS.couleur, prestation: VISITE_DEVIS.nom + ' · ' + p.prestation } : p;
 export const DEVIS_STATUTS = { en_cours: ['Devis en cours', 'warn'], accepte: ['Devis accepté', 'ok'], refuse: ['Devis refusé', 'bad'] };
 export const fmtEuros = n => n == null || n === '' ? '' : Number(n).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
 

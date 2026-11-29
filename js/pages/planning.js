@@ -2,7 +2,7 @@
 import { html, useState, Icon, Titre, Statut, Chargement, Vide, useCharge, Modal, ouvrir, Texte, ChoixDuree, erreur, toast, aller } from '../ui.js';
 import { sb, run, ref, moi, modifier, estAdmin, nomTech } from '../db.js';
 import { passagesPeriode, aPlanifier, materiel, lireFiltreTech, ecrireFiltreTech, filtrerTech, rdvPerso, persoDuJour } from '../data.js';
-import { fmtTime, fmtDate, addDays, startOfWeek, dayKey, JOURS, MOIS, today, isoFrom, timeKey, cls, mapsHref } from '../util.js';
+import { fmtTime, fmtDate, addDays, startOfWeek, dayKey, JOURS, MOIS, today, isoFrom, timeKey, cls, mapsHref, VISITE_DEVIS } from '../util.js';
 
 const H0 = 7, H1 = 20, HH = 48;
 
@@ -57,7 +57,7 @@ export function Planning({ q }) {
           <button class="btn sm ghost" onClick=${() => semaine(new Date())}>Aujourd'hui</button>
           <button class="iconbtn" onClick=${() => semaine(addDays(debut, 7))} aria-label="Semaine suivante"><${Icon} n="next" /></button>
           <b class="small">${titreSem}</b></div>
-        <div class="legend hide-m">${ref.prestations.map(p => html`<span><i class="dot" style=${`background:${p.couleur}`}></i>${p.nom.replace(/ \(.*\)/, '')}</span>`)}</div>
+        <div class="legend hide-m">${ref.prestations.map(p => html`<span><i class="dot" style=${`background:${p.couleur}`}></i>${p.nom.replace(/ \(.*\)/, '')}</span>`)}<span><i class="dot" style=${`background:${VISITE_DEVIS.couleur}`}></i>${VISITE_DEVIS.nom}</span></div>
       </div>
       ${!evs ? html`<${Chargement} />` : html`
       <div class="cal" style=${`--nd:${jv.length};--hh:${HH}px`}>

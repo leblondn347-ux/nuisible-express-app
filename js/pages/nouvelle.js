@@ -3,7 +3,7 @@ import { html, useState, useEffect, Icon, Titre, Chargement, Texte, Choix, Texte
 import { sb, run, moi, ref, liste, prestation, estAdmin, nomTech } from '../db.js';
 import { creerIntervention, adresseDe } from '../data.js';
 import { ChampsClient, FormSite } from './clients.js';
-import { matches, today, position, adresseDepuisPosition, chercherAdresse, debounce, SOUS_TYPES, DEVIS_STATUTS, cls } from '../util.js';
+import { matches, today, position, adresseDepuisPosition, chercherAdresse, debounce, SOUS_TYPES, DEVIS_STATUTS, VISITE_DEVIS, cls } from '../util.js';
 
 // Produits proposés selon les nuisibles ciblés (y compris sous-catégories et catégorie parente)
 export function produitsPour(nuisIds) {
@@ -76,7 +76,7 @@ export function NouvelleIntervention({ q }) {
   const [nc, setNc] = useState({ type: 'particulier', canal_confirmation: 'email' });
   const [suggA, setSuggA] = useState([]);
   const [geo, setGeo] = useState(null);
-  const [f, setF] = useState({ prestation_code: 'deratisation', nuisibles: [], produits: [], jour: q.jour || today(), heure: '09:00', duree: 60, nature: '', ordre_service: '', devis_abby: '', devis_statut: 'en_cours', montant_ht: '', titre: '', materiel: '', delai: false, details: {} });
+  const [f, setF] = useState({ visite: q.visite === '1' && !direct, prestation_code: 'deratisation', nuisibles: [], produits: [], jour: q.jour || today(), heure: '09:00', duree: q.visite === '1' ? 30 : 60, nature: '', ordre_service: '', devis_abby: '', devis_statut: 'en_cours', montant_ht: '', titre: '', materiel: '', delai: false, details: {} });
   const [att, setAtt] = useState(false);
   const set = k => v => setF(x => ({ ...x, [k]: v }));
   const setN = k => v => setNc(x => ({ ...x, [k]: v }));
@@ -136,17 +136,21 @@ export function NouvelleIntervention({ q }) {
           contact_sur_place: la.contact_sur_place || null, telephone_sur_place: la.telephone_sur_place || null, principal: !c.adresse }).select().single())).id;
       }
       const { passage } = await creerIntervention({ client_id: cid, site_id: sid, prestation_code: f.prestation_code, nuisibles: f.nuisibles, titre: f.titre, ordre_service: f.ordre_service, devis_abby: f.devis_abby, devis_statut: f.devis_statut, montant_ht: f.montant_ht,
-        jour: f.jour, heure: f.heure, duree: f.duree, nature: f.nature, produits_prevus: f.produits, materiel_a_prevoir: f.materiel, delai_rentree_requis: f.delai, technicien_id: f.technicien_id || null, enDirect: direct, details: f.details, position: geo?.p });
-      toast(direct ? 'Intervention démarrée' : 'Intervention créée');
+        visite_devis: f.visite, jour: f.jour, heure: f.heure, duree: f.duree, nature: f.nature, produits_prevus: f.produits, materiel_a_prevoir: f.materiel, delai_rentree_requis: f.delai, technicien_id: f.technicien_id || null, enDirect: direct, details: f.details, position: geo?.p });
+      toast(direct ? 'Intervention démarrée' : f.visite ? 'Visite devis créée' : 'Intervention créée');
       aller('intervention/' + passage.id);
     } catch (e) { erreur(e); setAtt(false); }
   };
 
   return html`
-    <${Titre} sur=${direct ? 'Sur place, maintenant' : 'Planifier'} em=${direct ? 'en direct' : 'intervention'}>${direct ? 'Intervention' : 'Nouvelle'}<//>
+    <${Titre} sur=${direct ? 'Sur place, maintenant' : 'Planifier'} em=${direct ? 'en direct' : f.visite ? 'visite devis' : 'intervention'}>${direct ? 'Intervention' : 'Nouvelle'}<//>
     ${direct && html`<div class="card">${!geo || geo.att ? html`<p class="muted" style="margin:0"><${Icon} n="pin" /> Recherche de ta position…</p>`
       : geo.err ? html`<div class="err">${geo.err}</div>` : html`<div class="row"><${Icon} n="pin" /><div><b>${geo.a?.label || `${geo.p.lat.toFixed(5)}, ${geo.p.lng.toFixed(5)}`}</b><div class="small muted">Position trouvée (précision ${Math.round(geo.p.precision)} m). L'heure d'arrivée est enregistrée au démarrage.</div></div></div>
         ${proches.length > 0 && html`<div style="margin-top:12px"><div class="fl">Clients à proximité</div><div class="chips">${proches.map(c => html`<button aria-pressed=${client?.id === c.id} onClick=${() => choisir(c)}>${c.nom_affiche}</button>`)}</div></div>`}`}</div>`}
+    ${!direct && html`<div class="card stack" style="margin-bottom:16px"><div class="fl">Type de rendez-vous</div>
+      <div class="chips"><button aria-pressed=${!f.visite} onClick=${() => setF(x => ({ ...x, visite: false, duree: x.duree === 30 ? 60 : x.duree }))}>Intervention</button>
+        <button aria-pressed=${f.visite} style=${f.visite ? `background:${VISITE_DEVIS.couleur};border-color:${VISITE_DEVIS.couleur};color:#fff` : ''} onClick=${() => setF(x => ({ ...x, visite: true, duree: x.duree === 60 ? 30 : x.duree }))}>Visite pour devis</button></div>
+      ${f.visite && html`<p class="small muted" style="margin:0">Rendez-vous pour aller voir sur place et préparer le devis. Il apparaît en rose dans le planning. Une fois le devis accepté, tu planifieras l'intervention depuis la fiche.</p>`}</div>`}
     <div class="grid2">
       <div class="stack">
         <div class="card stack"><h3>1 · Client</h3>
@@ -163,18 +167,18 @@ export function NouvelleIntervention({ q }) {
               ${rq.length >= 2 && clients && !resultats.length && html`<p class="small muted">Aucun client trouvé.</p>`}</div>
             <button class="btn ghost" onClick=${() => { setNouveau(true); if (rq) setNc(x => ({ ...x, nom: rq })); }}><${Icon} n="plus" />Créer un nouveau client</button>`}
         </div>
-        <div class="card stack"><h3>2 · Prestation</h3>
+        <div class="card stack"><h3>2 · Prestation${f.visite ? ' envisagée' : ''}</h3>
           <div class="prest">${ref.prestations.map(p => html`<button type="button" style=${`--c:${p.couleur}`} aria-pressed=${f.prestation_code === p.code} onClick=${() => setF(x => ({ ...x, prestation_code: p.code, ...defautsPresta(p.code) }))}><span class="dot" style=${`background:${p.couleur}`}></span>${p.nom}</button>`)}</div>
           ${f.prestation_code === HACCP && html`<p class="small muted" style="margin:0">${AIDE_HACCP}</p>`}
           <${Champ} label="Nuisible(s) ciblé(s)"><${ChoixNuisibles} presta=${f.prestation_code} valeurs=${f.nuisibles} onChange=${set('nuisibles')} /><//>
-          ${(presta.a_des_biocides || produitsPour(f.nuisibles).length > 0) && html`<${Champ} label="Produit(s) prévu(s)"><${ChoixProduits} nuisibles=${f.nuisibles} valeurs=${f.produits} onChange=${set('produits')} /><//>`}
+          ${!f.visite && (presta.a_des_biocides || produitsPour(f.nuisibles).length > 0) && html`<${Champ} label="Produit(s) prévu(s)"><${ChoixProduits} nuisibles=${f.nuisibles} valeurs=${f.produits} onChange=${set('produits')} /><//>`}
           ${f.prestation_code === 'travaux_hauteur' && html`<div class="form">
             <${Choix} label="Matériel" value=${f.details.type_nacelle} onChange=${v => set('details')({ ...f.details, type_nacelle: v })} options=${liste('type_nacelle')} />
             <${Texte} label="Hauteur de travail (m)" type="number" value=${f.details.hauteur_m} onInput=${v => set('details')({ ...f.details, hauteur_m: v })} />
             <${Choix} label="Nature des travaux" full value=${f.details.nature_travaux} onChange=${v => set('details')({ ...f.details, nature_travaux: v })} options=${liste('nature_travaux_hauteur')} /></div>`}
           ${f.prestation_code === 'travaux_divers' && html`<${Choix} label="Nature des travaux" value=${f.details.nature_travaux} onChange=${v => set('details')({ ...f.details, nature_travaux: v })} options=${liste('nature_travaux_divers')} />`}
           ${f.prestation_code === 'depigeonnage' && html`<${Champ} label="Dispositif(s) prévu(s)"><${Pastilles} couleur=${presta.couleur} valeurs=${f.details.dispositifs || []} onChange=${v => set('details')({ ...f.details, dispositifs: v })} options=${liste('dispositif_depigeonnage')} /><//>`}
-          ${['desinsectisation', 'desinfection'].includes(f.prestation_code) && html`<${Bascule} on=${f.delai} onChange=${set('delai')} label="Fiche délai de rentrée à faire signer" aide="Pulvérisation ou nébulisation : le client signe les consignes de sécurité." />`}
+          ${!f.visite && ['desinsectisation', 'desinfection'].includes(f.prestation_code) && html`<${Bascule} on=${f.delai} onChange=${set('delai')} label="Fiche délai de rentrée à faire signer" aide="Pulvérisation ou nébulisation : le client signe les consignes de sécurité." />`}
         </div>
       </div>
       <div class="stack">
@@ -183,17 +187,17 @@ export function NouvelleIntervention({ q }) {
             ${!direct && html`<${Texte} label="Jour" type="date" value=${f.jour} onInput=${set('jour')} /><${Texte} label="Heure" type="time" value=${f.heure} onInput=${set('heure')} />
               <${ChoixDuree} label="Durée prévue" value=${f.duree} onChange=${set('duree')} />`}
             ${estAdmin() && ref.profils.filter(x => x.actif !== false).length > 1 && html`<${Choix} label="Technicien" value=${f.technicien_id || moi.profil?.id} onChange=${set('technicien_id')} options=${ref.profils.filter(x => x.actif !== false).map(x => [x.id, nomTech(x.id)])} />`}
-            <${TexteListe} label="Nature du passage" value=${f.nature} onInput=${set('nature')} options=${liste('nature_passage')} placeholder="Pose, contrôle, curatif…" />
+            ${!f.visite && html`<${TexteListe} label="Nature du passage" value=${f.nature} onInput=${set('nature')} options=${liste('nature_passage')} placeholder="Pose, contrôle, curatif…" />`}
             <${Texte} label="N° ordre de service" value=${f.ordre_service} onInput=${set('ordre_service')} hint="Donné par le syndic ou l'assureur" />
-            <${Texte} label="N° devis Abby" value=${f.devis_abby} onInput=${set('devis_abby')} />
+            ${!f.visite && html`<${Texte} label="N° devis Abby" value=${f.devis_abby} onInput=${set('devis_abby')} />
             <${Choix} label="Statut du devis" vide=${false} value=${f.devis_statut} onChange=${set('devis_statut')} options=${Object.entries(DEVIS_STATUTS).map(([k, [l]]) => [k, l.replace('Devis ', '')])} />
-            <${Texte} label="Montant HT (€)" type="number" step="0.01" value=${f.montant_ht} onInput=${set('montant_ht')} hint="Pour info : la facture reste dans Abby" />
+            <${Texte} label="Montant HT (€)" type="number" step="0.01" value=${f.montant_ht} onInput=${set('montant_ht')} hint="Pour info : la facture reste dans Abby" />`}
             <${Texte} label="Objet / demande du client" full rows="2" value=${f.titre} onInput=${set('titre')} />
             <${Texte} label="Matériel à prévoir" full value=${f.materiel} onInput=${set('materiel')} placeholder="ex. échelle, 10 boîtes, gel…" />
           </div>
           ${!direct && html`<p class="small muted" style="margin:0">C'est un contrat à l'année ? <a href=${'#/contrat/nouveau' + (client ? '?client=' + client.id : '')}>Crée plutôt un contrat</a> : les passages de l'année se créeront tout seuls.</p>`}
         </div>
-        <button class="btn pri block" disabled=${att} onClick=${go}><${Icon} n=${direct ? 'play' : 'check'} />${att ? 'Enregistrement…' : direct ? 'Démarrer l’intervention' : 'Créer l’intervention'}</button>
+        <button class="btn pri block" disabled=${att} onClick=${go}><${Icon} n=${direct ? 'play' : 'check'} />${att ? 'Enregistrement…' : direct ? 'Démarrer l’intervention' : f.visite ? 'Créer la visite devis' : 'Créer l’intervention'}</button>
       </div>
     </div>`;
 }

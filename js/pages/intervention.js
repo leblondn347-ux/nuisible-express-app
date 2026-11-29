@@ -2,7 +2,7 @@
 import { html, useState, useEffect, useRef, Icon, Presta, Statut, Chargement, Vide, useCharge, Texte, Choix, TexteListe, Champ, Pastilles, Bascule, ouvrir, Modal, erreur, toast, aller, confirmer, choisirFichier, useRefData } from '../ui.js';
 import { sb, run, moi, ref, liste, prestation, produit, estAdmin, modifier, ajouter, enregistrer, envoyerFichier, urlFichier, cheminEntreprise, lire, nomTech } from '../db.js';
 import { adresseDe, valeursTexte } from '../data.js';
-import { fmtDate, fmtTime, fmtDateTime, fmtDuree, telHref, smsHref, mapsHref, position, reduireImage, uuid, STATUTS, MOMENTS, DEVIS_STATUTS, cls, debounce, differe } from '../util.js';
+import { fmtDate, fmtTime, fmtDateTime, fmtDuree, telHref, smsHref, mapsHref, position, reduireImage, uuid, STATUTS, MOMENTS, DEVIS_STATUTS, VISITE_DEVIS, cls, debounce, differe } from '../util.js';
 import { FenetrePlanifier } from './planning.js';
 import { FormSite } from './clients.js';
 import { ChoixNuisibles, produitsPour, nomProduit } from './nouvelle.js';
@@ -16,7 +16,7 @@ export async function chargerIntervention(id) {
     const p = await run(sb.from('passages').select('*').eq('id', id).single());
     const [dossier, autres, produits, photos] = await Promise.all([
       run(sb.from('dossiers').select('*, dossiers_nuisibles(nuisible_id)').eq('id', p.dossier_id).single()),
-      run(sb.from('passages').select('id,numero,nature,statut,debut_prevu,date_cible,depart_le,passage_precedent_id').eq('dossier_id', p.dossier_id).is('supprime_le', null).order('numero')),
+      run(sb.from('passages').select('id,numero,nature,statut,debut_prevu,date_cible,depart_le,passage_precedent_id,visite_devis').eq('dossier_id', p.dossier_id).is('supprime_le', null).order('numero')),
       run(sb.from('passages_produits').select('*').eq('passage_id', id).order('cree_le')),
       run(sb.from('photos').select('*').eq('passage_id', id).order('prise_le')),
     ]);
@@ -50,7 +50,7 @@ export function Intervention({ id, q }) {
   const maj = champs => { setP(x => ({ ...x, ...champs })); Object.assign(att.current, champs); envoi.current(); };
   const majTout = async champs => { Object.assign(att.current, champs); const c = att.current; att.current = {}; setP(x => ({ ...x, ...c })); await modifier('passages', id, c); };
   const total = autres.length;
-  const onglets = [['infos', 'Infos'], ['constats', 'Constats'], ['produits', 'Produits', d.produits.length],
+  const onglets = p.visite_devis ? [['infos', 'Infos'], ['constats', 'Notes de visite'], ['photos', 'Photos', d.photos.length]] : [['infos', 'Infos'], ['constats', 'Constats'], ['produits', 'Produits', d.produits.length],
     ...(presta.a_des_postes || site ? [['postes', 'Postes']] : []), ['photos', 'Photos', d.photos.length],
     ...(p.delai_rentree_requis ? [['delai', 'Délai de rentrée']] : []), ['fin', 'Fin et signature'], ['rapport', 'Rapport']];
 
@@ -58,10 +58,10 @@ export function Intervention({ id, q }) {
     <div class="ihead">
       <div><div class="eyebrow"><i>●</i> ${dossier.reference} · passage ${p.numero}/${total}${p.nature ? ' · ' + p.nature : ''}</div>
         <h1 class="ptitle" style="font-size:2.1rem"><a href=${'#/client/' + client.id} style="color:inherit;text-decoration:none">${client.nom_affiche}</a></h1>
-        <div class="meta" style="margin-top:10px"><${Presta} code=${dossier.prestation_code} /><${Statut} s=${p.statut} />
+        <div class="meta" style="margin-top:10px">${p.visite_devis && html`<span class="pill" style=${`background:${VISITE_DEVIS.couleur};color:#fff;border-color:${VISITE_DEVIS.couleur}`}>${VISITE_DEVIS.nom}</span>`}<${Presta} code=${dossier.prestation_code} /><${Statut} s=${p.statut} />
           ${p.debut_prevu ? html`<span class="pill">${fmtDateTime(p.debut_prevu)}</span>` : p.date_cible ? html`<span class="pill warn">vers le ${fmtDate(p.date_cible)}</span>` : ''}
           ${payeur && html`<span class="pill">Facturé à ${payeur.nom_affiche}</span>`}
-          ${dossier.devis_abby && html`<span class=${'pill ' + (DEVIS_STATUTS[dossier.devis_statut]?.[1] || '')}>${DEVIS_STATUTS[dossier.devis_statut]?.[0] || 'Devis'}</span>`}
+          ${(dossier.devis_abby || p.visite_devis) && html`<span class=${'pill ' + (DEVIS_STATUTS[dossier.devis_statut]?.[1] || '')}>${DEVIS_STATUTS[dossier.devis_statut]?.[0] || 'Devis'}</span>`}
           ${p.verrouille && html`<span class="pill">🔒 Rapport envoyé</span>`}</div></div>
       <${Chrono} p=${p} majTout=${majTout} bloque=${bloque} />
     </div>
@@ -139,6 +139,7 @@ function OngletInfos({ d, p, maj, recharger }) {
   const prevus = (p.details?.produits_prevus || []).map(produit).filter(Boolean);
   return html`<div class="grid2" style="margin-top:18px">
     <div class="stack">
+      ${p.visite_devis && html`<${CarteVisiteDevis} p=${p} dos=${dos} majDos=${majDos} autres=${autres} client=${client} recharger=${recharger} />`}
       <div class="card"><div class="ch"><h3>Client et lieu</h3>
         <div class="row">${client.telephone && html`<a class="iconbtn" href=${telHref(client.telephone)} aria-label="Appeler"><${Icon} n="phone" /></a><a class="iconbtn" href=${smsHref(client.telephone)} aria-label="SMS"><${Icon} n="sms" /></a>`}
           <a class="iconbtn" href=${mapsHref(adr, lieu?.latitude, lieu?.longitude)} target="_blank" aria-label="Itinéraire"><${Icon} n="pin" /></a></div></div>
@@ -182,6 +183,41 @@ function OngletInfos({ d, p, maj, recharger }) {
       <div class="row" style="flex-wrap:wrap;gap:8px">
         ${!['annule', 'rapport_envoye', 'facture'].includes(p.statut) && html`<button class="btn sm ghost" onClick=${annulerPassage}>Annuler ce passage</button>`}
         ${estAdmin() && html`<button class="btn sm danger" onClick=${supprimerDossier}><${Icon} n="trash" />Supprimer l'intervention</button>`}</div>
+    </div></div>`;
+}
+
+// Visite pour devis : visite → devis → intervention
+function CarteVisiteDevis({ p, dos, majDos, autres, client, recharger }) {
+  const [att, setAtt] = useState(false);
+  const faite = ['fait', 'rapport_envoye', 'facture'].includes(p.statut);
+  const inters = autres.filter(x => !x.visite_devis && x.statut !== 'annule');
+  const visiteFaite = async () => {
+    try {
+      await run(sb.from('passages').update({ statut: 'fait', arrivee_le: p.arrivee_le || p.debut_prevu || new Date().toISOString(), depart_le: p.depart_le || new Date().toISOString() }).eq('id', p.id));
+      toast('Visite faite : il reste à faire le devis'); recharger();
+    } catch (e) { erreur(e); }
+  };
+  const planifierInter = async () => {
+    setAtt(true);
+    try {
+      const n = await run(sb.from('passages').insert({ dossier_id: p.dossier_id, visite_devis: false, statut: 'a_planifier', technicien_id: p.technicien_id, materiel_a_prevoir: p.materiel_a_prevoir,
+        details: p.details?.produits_prevus ? { produits_prevus: p.details.produits_prevus } : {}, cree_par: moi.profil?.id }).select().single());
+      await run(sb.from('dossiers').update({ statut: 'en_cours' }).eq('id', p.dossier_id));
+      await ouvrir(FenetrePlanifier, { p: { ...n, client: client.nom_affiche } });
+      toast('Intervention créée'); aller('intervention/' + n.id);
+    } catch (e) { erreur(e); setAtt(false); }
+  };
+  const statut = dos.devis_statut || 'en_cours';
+  return html`<div class="card" style=${`border-left:4px solid ${VISITE_DEVIS.couleur}`}><div class="ch"><h3>Visite pour devis</h3></div>
+    <div class="steps">
+      <div class=${cls('step', faite ? 'done' : 'now')}><i>1</i><div><b class="small">Visite sur place</b><div class="small muted">${faite ? 'Faite' + (p.depart_le ? ' le ' + fmtDate(p.depart_le) : '') : p.debut_prevu ? 'Prévue le ' + fmtDateTime(p.debut_prevu) : 'À planifier'}</div></div>
+        ${!faite && html`<button class="btn sm pri" onClick=${visiteFaite}><${Icon} n="check" />Visite faite</button>`}</div>
+      <div class=${cls('step', statut !== 'en_cours' ? 'done' : faite ? 'now' : '')}><i>2</i><div style="flex:1"><b class="small">Devis</b><div class="small muted">Fais le devis dans Abby puis note ici son numéro, son montant et la réponse du client.</div>
+        <div class="chips" style="margin-top:8px">${Object.entries(DEVIS_STATUTS).map(([k, [l]]) => html`<button aria-pressed=${statut === k} onClick=${() => majDos({ devis_statut: k })}>${l.replace('Devis ', '')}</button>`)}</div></div></div>
+      <div class=${cls('step', inters.length ? 'done' : statut === 'accepte' ? 'now' : '')}><i>3</i><div style="flex:1"><b class="small">Intervention</b>
+        <div class="small muted">${inters.length ? inters.length + ' intervention(s) dans ce dossier' : statut === 'refuse' ? 'Devis refusé : pas d’intervention.' : 'Une fois le devis accepté, planifie l’intervention.'}</div>
+        ${inters.map(x => html`<div><a class="small" href=${'#/intervention/' + x.id}>${x.nature || 'Intervention'} · ${x.debut_prevu ? fmtDateTime(x.debut_prevu) : 'à planifier'}</a></div>`)}
+        ${statut === 'accepte' && html`<button class="btn sm pri" style="margin-top:8px" disabled=${att} onClick=${planifierInter}><${Icon} n="cal" />Planifier l'intervention</button>`}</div></div>
     </div></div>`;
 }
 
