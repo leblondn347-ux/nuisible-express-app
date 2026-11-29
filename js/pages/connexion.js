@@ -30,7 +30,7 @@ export function Connexion() {
   };
   const titres = { connexion: 'Se connecter', creation: 'Créer mon compte', oubli: 'Mot de passe oublié' };
   return html`<div class="login"><form class="box" onSubmit=${go}>
-    <div class="brand avec-logo"><img class="rond" src="icons/logo-160.png" alt="" /><div><b>NUISIBLE</b><span>EXPRESS 34</span><small>Gestion des interventions</small></div></div>
+    <div class="brand avec-logo"><img class="rond" src="icons/ne34-logo-160.png" alt="" /><div><b>NUISIBLE</b><span>EXPRESS 34</span><small>Gestion des interventions</small></div></div>
     <div class="card stack">
       <h1 class="ptitle" style="font-size:1.7rem">${titres[mode]}</h1>
       ${mode === 'creation' && html`<div class="infobox small">Tu as reçu un <b>code d'accès</b> ? Tape-le ci-dessous. Sans code, ton compte n'aura accès à rien tant que l'administrateur ne t'a pas ajouté.</div>`}

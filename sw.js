@@ -1,5 +1,5 @@
 // Service worker : l'appli s'ouvre même sans réseau
-const VERSION = 'ne34-v1.0.11';
+const VERSION = 'ne34-v1.0.12';
 const FICHIERS = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/config.js', 'js/db.js', 'js/ui.js', 'js/util.js', 'js/data.js', 'js/pdf.js',
@@ -7,9 +7,9 @@ const FICHIERS = [
   'js/pages/postes.js', 'js/pages/delai.js', 'js/pages/rapport.js', 'js/pages/signature.js', 'js/pages/produits.js',
   'js/pages/documents.js', 'js/pages/contrats.js', 'js/pages/reglages.js', 'js/pages/connexion.js', 'js/pages/import-agenda.js', 'js/google.js', 'js/google-auth.js', 'google-auth.html',
   'js/vendor/preact.js', 'js/vendor/hooks.js', 'js/vendor/htm.js', 'js/vendor/supabase.js', 'js/vendor/jspdf.js', 'js/vendor/jszip.js',
-  'icons/icon-192.png', 'icons/icon-512.png', 'icons/logo-160.png', 'icons/favicon-32.png', 'icons/logo-entreprise-512.png',
+  'icons/ne34-192.png', 'icons/ne34-512.png', 'icons/ne34-logo-160.png', 'icons/ne34-favicon-32.png', 'icons/logo-entreprise-512.png',
 ];
-self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(FICHIERS)).then(() => self.skipWaiting())); });
+self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(FICHIERS.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== VERSION && x !== 'ne34-polices').map(x => caches.delete(x)))).then(() => self.clients.claim()));
 });
