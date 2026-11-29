@@ -2,7 +2,7 @@
 import { html, useState, Icon, Titre, Statut, Chargement, Vide, useCharge, Modal, ouvrir, Texte, ChoixDuree, erreur, toast, aller } from '../ui.js';
 import { sb, run, ref, moi, modifier, estAdmin, nomTech } from '../db.js';
 import { passagesPeriode, aPlanifier, materiel, lireFiltreTech, ecrireFiltreTech, filtrerTech, rdvPerso, persoDuJour } from '../data.js';
-import { fmtTime, fmtDate, addDays, startOfWeek, dayKey, JOURS, MOIS, today, isoFrom, timeKey, cls, mapsHref, VISITE_DEVIS } from '../util.js';
+import { fmtTime, fmtDate, addDays, startOfWeek, dayKey, JOURS, MOIS, today, isoFrom, timeKey, cls, mapsHref, VISITE_DEVIS, glisser } from '../util.js';
 
 const H0 = 7, H1 = 20, HH = 48;
 
@@ -60,7 +60,7 @@ export function Planning({ q }) {
         <div class="legend hide-m">${ref.prestations.map(p => html`<span><i class="dot" style=${`background:${p.couleur}`}></i>${p.nom.replace(/ \(.*\)/, '')}</span>`)}<span><i class="dot" style=${`background:${VISITE_DEVIS.couleur}`}></i>${VISITE_DEVIS.nom}</span></div>
       </div>
       ${!evs ? html`<${Chargement} />` : html`
-      <div class="cal" style=${`--nd:${jv.length};--hh:${HH}px`}>
+      <div class="cal" style=${`--nd:${jv.length};--hh:${HH}px`} ...${glisser(() => semaine(addDays(debut, -7)), () => semaine(addDays(debut, 7)))}>
         <div class="cal-h"><div></div>${jv.map(d => html`<div class=${dayKey(d) === today() ? 'today' : ''}>${JOURS[d.getDay()]}<b>${d.getDate()}</b>
           ${persoDuJour(perso, dayKey(d)).filter(e => e.jour).map(e => html`<span class="perso-j">${e.titre}</span>`)}
           ${parJour(dayKey(d)).length > 1 && html`<button class="link small" onClick=${() => itineraire(dayKey(d))}>Itinéraire</button>`}</div>`)}</div>
@@ -81,7 +81,7 @@ export function Planning({ q }) {
             })}</div>`)}
         </div>
       </div>
-      <div class="daystrip">${jours.map(d => html`<button aria-pressed=${dayKey(d) === jourSel} onClick=${() => setJourSel(dayKey(d))}>
+      <div class="daystrip" ...${glisser(() => semaine(addDays(debut, -7)), () => semaine(addDays(debut, 7)))}>${jours.map(d => html`<button aria-pressed=${dayKey(d) === jourSel} onClick=${() => setJourSel(dayKey(d))}>
         ${JOURS[d.getDay()]}<b style=${dayKey(d) === today() && dayKey(d) !== jourSel ? 'color:var(--orange)' : ''}>${d.getDate()}</b>
         <span class="dots">${parJour(dayKey(d)).slice(0, 4).map(e => html`<i style=${`background:${e.couleur}`}></i>`)}${persoDuJour(perso, dayKey(d)).length > 0 && html`<i style="background:var(--muted)"></i>`}</span></button>`)}</div>
       <div class="daylist">
@@ -157,7 +157,7 @@ function VueMois({ qui, jour0 }) {
       ${evs && html`<span class="pill or">${duMois.length} intervention(s)</span>`}
     </div>
     ${!evs ? html`<${Chargement} />` : html`
-    <div class="mois card">
+    <div class="mois card" ...${glisser(() => aller2(-1), () => aller2(1))}>
       ${['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'].map(j => html`<div class="mh">${j}</div>`)}
       ${jours.map(d => { const k = dayKey(d), l = parJour(k), pp = persoDuJour(perso, k); return html`<button class=${cls('mj', d.getMonth() !== mois.getMonth() && 'hors', k === today() && 'auj', k === sel && 'sel')} onClick=${() => setSel(k)} onDblClick=${() => aller('nouvelle?jour=' + k)}>
         <b>${d.getDate()}</b>

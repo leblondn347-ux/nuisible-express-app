@@ -10,13 +10,14 @@ import { Signature } from './signature.js';
 import { OngletPostes } from './postes.js';
 import { OngletDelai } from './delai.js';
 import { OngletRapport } from './rapport.js';
+import { ListeDocuments, ajouterDocuments } from './documents.js';
 
 export async function chargerIntervention(id) {
   return lire('inter-' + id, async () => {
     const p = await run(sb.from('passages').select('*').eq('id', id).single());
     const [dossier, autres, produits, photos] = await Promise.all([
       run(sb.from('dossiers').select('*, dossiers_nuisibles(nuisible_id)').eq('id', p.dossier_id).single()),
-      run(sb.from('passages').select('id,numero,nature,statut,debut_prevu,date_cible,depart_le,passage_precedent_id,visite_devis').eq('dossier_id', p.dossier_id).is('supprime_le', null).order('numero')),
+      run(sb.from('passages').select('id,numero,nature,statut,debut_prevu,date_cible,depart_le,passage_precedent_id,visite_devis,historique').eq('dossier_id', p.dossier_id).is('supprime_le', null).order('numero')),
       run(sb.from('passages_produits').select('*').eq('passage_id', id).order('cree_le')),
       run(sb.from('photos').select('*').eq('passage_id', id).order('prise_le')),
     ]);
@@ -50,7 +51,7 @@ export function Intervention({ id, q }) {
   const maj = champs => { setP(x => ({ ...x, ...champs })); Object.assign(att.current, champs); envoi.current(); };
   const majTout = async champs => { Object.assign(att.current, champs); const c = att.current; att.current = {}; setP(x => ({ ...x, ...c })); await modifier('passages', id, c); };
   const total = autres.length;
-  const onglets = p.visite_devis ? [['infos', 'Infos'], ['constats', 'Notes de visite'], ['photos', 'Photos', d.photos.length]] : [['infos', 'Infos'], ['constats', 'Constats'], ['produits', 'Produits', d.produits.length],
+  const onglets = p.historique ? [['infos', 'Infos'], ['docs', 'Ancien rapport'], ['constats', 'Notes'], ['photos', 'Photos', d.photos.length]] : p.visite_devis ? [['infos', 'Infos'], ['constats', 'Notes de visite'], ['photos', 'Photos', d.photos.length]] : [['infos', 'Infos'], ['constats', 'Constats'], ['produits', 'Produits', d.produits.length],
     ...(presta.a_des_postes || site ? [['postes', 'Postes']] : []), ['photos', 'Photos', d.photos.length],
     ...(p.delai_rentree_requis ? [['delai', 'Délai de rentrée']] : []), ['fin', 'Fin et signature'], ['rapport', 'Rapport']];
 
@@ -58,7 +59,7 @@ export function Intervention({ id, q }) {
     <div class="ihead">
       <div><div class="eyebrow"><i>●</i> ${dossier.reference} · passage ${p.numero}/${total}${p.nature ? ' · ' + p.nature : ''}</div>
         <h1 class="ptitle" style="font-size:2.1rem"><a href=${'#/client/' + client.id} style="color:inherit;text-decoration:none">${client.nom_affiche}</a></h1>
-        <div class="meta" style="margin-top:10px">${p.visite_devis && html`<span class="pill" style=${`background:${VISITE_DEVIS.couleur};color:#fff;border-color:${VISITE_DEVIS.couleur}`}>${VISITE_DEVIS.nom}</span>`}<${Presta} code=${dossier.prestation_code} /><${Statut} s=${p.statut} />
+        <div class="meta" style="margin-top:10px">${p.historique && html`<span class="pill">Passage saisi après coup</span>`}${p.visite_devis && html`<span class="pill" style=${`background:${VISITE_DEVIS.couleur};color:#fff;border-color:${VISITE_DEVIS.couleur}`}>${VISITE_DEVIS.nom}</span>`}<${Presta} code=${dossier.prestation_code} /><${Statut} s=${p.statut} />
           ${p.debut_prevu ? html`<span class="pill">${fmtDateTime(p.debut_prevu)}</span>` : p.date_cible ? html`<span class="pill warn">vers le ${fmtDate(p.date_cible)}</span>` : ''}
           ${payeur && html`<span class="pill">Facturé à ${payeur.nom_affiche}</span>`}
           ${(dossier.devis_abby || p.visite_devis) && html`<span class=${'pill ' + (DEVIS_STATUTS[dossier.devis_statut]?.[1] || '')}>${DEVIS_STATUTS[dossier.devis_statut]?.[0] || 'Devis'}</span>`}
@@ -74,6 +75,9 @@ export function Intervention({ id, q }) {
       ${onglet === 'postes' && html`<${OngletPostes} d=${d} p=${p} recharger=${recharger} />`}
       ${onglet === 'photos' && html`<${OngletPhotos} d=${d} p=${p} recharger=${recharger} />`}
       ${onglet === 'delai' && html`<${OngletDelai} d=${d} p=${p} maj=${maj} majTout=${majTout} />`}
+      ${onglet === 'docs' && html`<div class="card" style="margin-top:18px"><div class="ch"><h3>Ancien rapport et documents de ce passage</h3></div>
+        <p class="small muted" style="margin-top:0">Ajoute ici le rapport de ce passage (PDF ou photo), depuis le téléphone, l'ordinateur ou ton Google Drive.</p>
+        <${ListeDocuments} filtre=${{ passage_id: p.id }} rattachement=${{ client_id: client.id, dossier_id: dossier.id, passage_id: p.id, site_id: dossier.site_id || null }} typeDefaut="Rapport" date=${(p.depart_le || p.debut_prevu || '').slice(0, 10) || null} /></div>`}
       ${onglet === 'fin' && html`<${OngletFin} d=${d} p=${p} maj=${maj} majTout=${majTout} recharger=${recharger} allerRapport=${() => setOnglet('rapport')} />`}
     </fieldset>
     ${onglet === 'rapport' && html`<${OngletRapport} d=${d} p=${p} majTout=${majTout} recharger=${recharger} />`}`;
@@ -82,7 +86,7 @@ export function Intervention({ id, q }) {
 function Chrono({ p, majTout, bloque }) {
   const [, tic] = useState(0);
   useEffect(() => { if (p.arrivee_le && !p.depart_le) { const t = setInterval(() => tic(x => x + 1), 1000); return () => clearInterval(t); } }, [p.arrivee_le, p.depart_le]);
-  if (bloque) return null;
+  if (bloque || p.historique) return null;
   const arrivee = async () => {
     const pos = await position(6000);
     await majTout({ arrivee_le: new Date().toISOString(), arrivee_latitude: pos?.lat ?? null, arrivee_longitude: pos?.lng ?? null }).catch(erreur);
@@ -114,6 +118,11 @@ function OngletInfos({ d, p, maj, recharger }) {
       if (await ouvrir(FenetrePlanifier, { p: { ...n, client: client.nom_affiche } })) toast('Passage ajouté');
       aller('intervention/' + n.id);
     } catch (e) { erreur(e); }
+  };
+  // Passage déjà fait avant (antidaté), avec son ancien rapport
+  const ajouterAncien = async () => {
+    const n = await ouvrir(FenetreAncienPassage, { dossier, client, p });
+    if (n) { toast('Passage enregistré'); recharger(); }
   };
   const annulerPassage = async () => {
     if (!await confirmer('Annuler ce rendez-vous ? Il reste visible dans le dossier avec le statut « Annulé ».', { titre: 'Annuler le passage', oui: 'Annuler le passage', danger: true })) return;
@@ -177,13 +186,56 @@ function OngletInfos({ d, p, maj, recharger }) {
         </div>
         ${(mat.length > 0 || prevus.length > 0) && html`<div class="band" style="margin-top:14px;padding:12px 16px"><div class="t">À apporter</div><ul>${mat.map(m => html`<li>${m}</li>`)}${prevus.map(x => html`<li>${nomProduit(x)}</li>`)}</ul></div>`}
       </div>
-      <div class="card"><div class="ch"><h3>Suivi du dossier</h3><button class="link" onClick=${ajouterPassage}>+ Ajouter un passage</button></div>
+      <div class="card"><div class="ch"><h3>Suivi du dossier</h3><div class="row" style="gap:12px;flex-wrap:wrap;justify-content:flex-end"><button class="link" onClick=${ajouterAncien}>+ Passage déjà fait</button><button class="link" onClick=${ajouterPassage}>+ Ajouter un passage</button></div></div>
         <div class="steps">${autres.map(x => html`<a class=${cls('step', ['fait', 'rapport_envoye', 'facture'].includes(x.statut) ? 'done' : x.id === p.id ? 'now' : '')} href=${'#/intervention/' + x.id} style=${x.id === p.id ? 'font-weight:700' : ''}>
           <i>${x.numero}</i><div><b class="small">${x.nature || 'Passage ' + x.numero}</b><div class="small muted">${x.depart_le || x.debut_prevu ? fmtDate(x.depart_le || x.debut_prevu) : x.date_cible ? 'vers le ' + fmtDate(x.date_cible) : 'à planifier'}</div></div><${Statut} s=${x.statut} /></a>`)}</div></div>
       <div class="row" style="flex-wrap:wrap;gap:8px">
         ${!['annule', 'rapport_envoye', 'facture'].includes(p.statut) && html`<button class="btn sm ghost" onClick=${annulerPassage}>Annuler ce passage</button>`}
         ${estAdmin() && html`<button class="btn sm danger" onClick=${supprimerDossier}><${Icon} n="trash" />Supprimer l'intervention</button>`}</div>
     </div></div>`;
+}
+
+// Remet les n° de passage dans l'ordre des dates (passage 1, 2, 3…)
+export async function renumeroter(dossierId) {
+  const l = await run(sb.from('passages').select('id,numero,depart_le,debut_prevu,date_cible,cree_le').eq('dossier_id', dossierId).is('supprime_le', null));
+  const t = x => x.depart_le || x.debut_prevu || x.date_cible || x.cree_le;
+  l.sort((a, b) => String(t(a)).localeCompare(String(t(b))));
+  for (const [k, x] of l.entries()) if (x.numero !== k + 1) await sb.from('passages').update({ numero: k + 1 }).eq('id', x.id);
+}
+
+// Passage déjà fait (date passée) : date, nature, notes et ancien rapport
+function FenetreAncienPassage({ dossier, client, p, fermer }) {
+  const [f, setF] = useState({ jour: '', heure: '09:00', nature: '', constats: '', statut: 'fait', facture_abby: '' });
+  const [fichiers, setFichiers] = useState([]);
+  const [att, setAtt] = useState(false);
+  const set = k => v => setF(x => ({ ...x, [k]: v }));
+  const go = async () => {
+    if (!f.jour) return toast('Indique la date du passage.', true);
+    setAtt(true);
+    try {
+      const deb = new Date(f.jour + 'T' + (f.heure || '09:00')).toISOString(), fin = new Date(new Date(deb).getTime() + 3600000).toISOString();
+      const n = await run(sb.from('passages').insert({ dossier_id: dossier.id, historique: true, statut: 'fait', nature: f.nature || null, date_cible: f.jour, debut_prevu: deb, fin_prevue: fin,
+        arrivee_le: deb, depart_le: fin, constats: f.constats || null, technicien_id: p.technicien_id || moi.profil?.id, cree_par: moi.profil?.id }).select().single());
+      if (fichiers.length) await ajouterDocuments(fichiers, { client_id: client.id, dossier_id: dossier.id, passage_id: n.id, site_id: dossier.site_id || null }, 'Rapport', f.jour);
+      if (f.facture_abby) await run(sb.from('passages').update({ facture_abby: f.facture_abby }).eq('id', n.id));
+      await renumeroter(dossier.id);
+      fermer(n);
+    } catch (e) { erreur(e); setAtt(false); }
+  };
+  const choisir = async () => { const l = await choisirFichier({ multiple: true, accept: 'application/pdf,image/*' }); if (l.length) setFichiers(x => [...x, ...l]); };
+  return html`<${Modal} titre="Passage déjà fait" onClose=${() => fermer(null)} pied=${html`<button class="btn ghost" onClick=${() => fermer(null)}>Annuler</button><button class="btn pri" disabled=${att} onClick=${go}>${att ? 'Enregistrement…' : 'Enregistrer'}</button>`}>
+    <p class="small muted" style="margin-top:0">Pour noter un passage fait avant (par exemple le 1er et le 2e passage d'un client que tu reprends). Il se range tout seul dans l'ordre des dates, sans rappel ni SMS.</p>
+    <div class="form">
+      <${Texte} label="Date du passage *" type="date" value=${f.jour} onInput=${set('jour')} /><${Texte} label="Heure" type="time" value=${f.heure} onInput=${set('heure')} />
+      <${TexteListe} label="Nature du passage" value=${f.nature} onInput=${set('nature')} options=${liste('nature_passage')} placeholder="Pose, contrôle, bilan…" />
+      <${Texte} label="N° facture Abby" value=${f.facture_abby} onInput=${set('facture_abby')} hint="Si ce passage est déjà facturé" />
+      <${Texte} label="Notes (ce qui a été fait)" full rows="3" value=${f.constats} onInput=${set('constats')} />
+    </div>
+    <div style="margin-top:12px"><div class="fl">Ancien rapport</div>
+      ${fichiers.map(x => html`<div class="small">📄 ${x.name}</div>`)}
+      <button type="button" class="btn sm ghost" style="margin-top:6px" onClick=${choisir}><${Icon} n="plus" />Joindre le rapport (PDF ou photo)</button>
+      <p class="small muted">Tu pourras aussi l'ajouter plus tard, ou le reprendre depuis ton Google Drive, dans l'onglet « Ancien rapport » du passage.</p></div>
+  <//>`;
 }
 
 // Visite pour devis : visite → devis → intervention
