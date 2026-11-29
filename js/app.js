@@ -1,6 +1,6 @@
 // Nuisible Express 34 : point d'entrée de l'application
 import { html, render, useState, useEffect, Icon, Chargement, toast, aller } from './ui.js';
-import { sb, moi, chargerRef, estAdmin, onFile, enAttente, vider, urlFichier } from './db.js';
+import { sb, moi, chargerRef, estAdmin, onFile, enAttente, vider, urlFichier, onEnreg } from './db.js';
 import { cls } from './util.js';
 import { Connexion, NouveauMotDePasse } from './pages/connexion.js';
 import { Accueil } from './pages/accueil.js';
@@ -63,6 +63,7 @@ function Coquille({ route, children }) {
       ${(!enLigne || file > 0) && html`<div class="offline">${!enLigne ? 'Hors connexion : tes saisies sont gardées sur l’appareil. ' : ''}${file > 0 ? `${file} modification(s) en attente d’envoi.` : ''}
         ${enLigne && file > 0 && html` <button class="link" onClick=${vider}>Envoyer maintenant</button>`}</div>`}
       <div class="view">${children}</div>
+      <${IndicEnreg} />
       <nav class="bnav">
         <a href="#/accueil" class=${cur === 'accueil' ? 'on' : ''}><${Icon} n="home" />Accueil</a>
         <a href="#/planning" class=${cur === 'planning' ? 'on' : ''}><${Icon} n="cal" />Planning</a>
@@ -146,4 +147,13 @@ if ('serviceWorker' in navigator && !['localhost', '127.0.0.1'].includes(locatio
       n?.addEventListener('statechange', () => { if (n.state === 'installed' && navigator.serviceWorker.controller) toast('Nouvelle version installée : elle sera active au prochain démarrage.'); });
     });
   }).catch(() => { });
+}
+
+// Petit repère en bas de l'écran : « Enregistrement… » puis « ✓ Enregistré »
+function IndicEnreg() {
+  const [e, setE] = useState(null);
+  useEffect(() => { let t; return onEnreg(v => { clearTimeout(t); setE(v); if (v !== 'att') t = setTimeout(() => setE(null), v === 'err' ? 4000 : 2200); }); }, []);
+  if (!e) return null;
+  const txt = { att: 'Enregistrement…', ok: '✓ Enregistré', file: '✓ Gardé sur l’appareil (envoi au retour du réseau)', err: 'Pas enregistré : réessaie' }[e];
+  return html`<div class=${'enreg ' + e} role="status">${txt}</div>`;
 }

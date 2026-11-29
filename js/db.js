@@ -117,10 +117,15 @@ async function executer(op) {
   }
   if (op.type === 'rpc') return run(sb.rpc(op.fn, op.args));
 }
+// Repère « ✓ Enregistré » : prévient l'écran à chaque enregistrement
+const ecouteursEnreg = new Set();
+export const onEnreg = f => { ecouteursEnreg.add(f); return () => ecouteursEnreg.delete(f); };
+export const signalEnreg = etat => ecouteursEnreg.forEach(f => f(etat));
 async function ecrire(op) {
-  if (fileLire().length) { fileEcrire([...fileLire(), op]); vider(); return null; }
-  try { return await executer(op); }
-  catch (e) { if (!estReseau(e)) throw e; fileEcrire([...fileLire(), op]); return null; }
+  signalEnreg('att');
+  if (fileLire().length) { fileEcrire([...fileLire(), op]); vider(); signalEnreg('file'); return null; }
+  try { const r = await executer(op); signalEnreg('ok'); return r; }
+  catch (e) { if (!estReseau(e)) { signalEnreg('err'); throw e; } fileEcrire([...fileLire(), op]); signalEnreg('file'); return null; }
 }
 let enCours = false;
 export async function vider() {

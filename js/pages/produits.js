@@ -1,8 +1,29 @@
 // Produits / liste AMM (seul le nom est obligatoire)
 import { html, useState, useEffect, Icon, Titre, Vide, Modal, ouvrir, Texte, Choix, Champ, Pastilles, Bascule, erreur, toast, choisirFichier, useRefData } from '../ui.js';
 import { sb, run, ref, chargerRef, estAdmin, envoyerFichier, cheminEntreprise, urlFichier, ajouter, moi } from '../db.js';
-import { matches, fileSafe, uuid, dayKey } from '../util.js';
+import { matches, fileSafe, uuid, dayKey, reduireImage } from '../util.js';
 import { nomProduit } from './nouvelle.js';
+
+// Photo d'un produit (ou ses initiales sur une couleur s'il n'a pas encore de photo)
+const COULEURS = ['#4C7A3D', '#3B6FB0', '#8B5CC7', '#C9932B', '#0F8B8D', '#B5473A'];
+export function PhotoProduit({ p, style = '' }) {
+  const [u, setU] = useState(null);
+  useEffect(() => { setU(null); if (p?.photo_chemin) urlFichier('documents', p.photo_chemin).then(setU); }, [p?.photo_chemin]);
+  const nom = p ? (p.nom_usuel || p.nom || '?') : '?';
+  const coul = COULEURS[[...nom].reduce((a, c) => a + c.charCodeAt(0), 0) % COULEURS.length];
+  return html`<div class="photo-prod" style=${(u ? '' : `background:${coul};`) + style}>${u ? html`<img src=${u} alt=${nom} loading="lazy" />` : html`<span>${initiales(nom)}</span>`}</div>`;
+}
+const initiales = n => { const m = n.split(/\s+/).filter(x => /^[A-Za-zÀ-ÿ]/.test(x)); return (m.length > 1 ? m[0][0] + m[1][0] : (m[0] || n).slice(0, 2)).toUpperCase(); };
+// Ajoute ou change la photo d'un produit (appareil photo ou fichier)
+export async function changerPhotoProduit(p) {
+  const [fi] = await choisirFichier({ accept: 'image/*' }); if (!fi) return null;
+  const blob = await reduireImage(fi, 900);
+  const chemin = cheminEntreprise('produits', p.id, `photo-${Date.now()}.jpg`);
+  await envoyerFichier('documents', chemin, blob, 'image/jpeg');
+  await run(sb.from('produits').update({ photo_chemin: chemin }).eq('id', p.id));
+  p.photo_chemin = chemin; const r = ref.produits.find(x => x.id === p.id); if (r) r.photo_chemin = chemin;
+  toast('Photo enregistrée'); return chemin;
+}
 
 const STATUT = { verifie: ['N° vérifié', 'ok'], a_verifier: ['À vérifier', 'warn'], introuvable: ['N° à compléter', 'bad'], non_biocide: ['Non biocide', ''] };
 const libLien = k => k.replace(/_url$/, '').replace(/_(\d)$/, ' $1').replace(/^fds/, 'FDS').replace(/^fiche_technique/, 'Fiche technique').replace(/^page/, 'Page').replace(/^etiquette/, 'Étiquette')
@@ -24,7 +45,7 @@ export function Produits({ q }) {
     ${liste.length === 0 ? html`<div class="card"><${Vide}>Aucun produit.<//></div>` : html`<div class="prods">${liste.map(p => {
       const s = STATUT[p.statut_verif] || STATUT.a_verifier;
       const sa = (p.substances_actives || []).map(x => [x.nom, x.concentration].filter(Boolean).join(' ')).join(' + ');
-      return html`<button class="card prod" onClick=${() => modif(p)}><div class="row between" style="align-items:flex-start;flex-wrap:nowrap"><div><h4>${nomProduit(p)}</h4><div class="tp">${p.type_biocide || ''}${p.nom_usuel && p.nom_usuel !== p.nom ? ' · ' + p.nom : ''}</div></div><span class=${'pill ' + s[1]}>${s[0]}</span></div>
+      return html`<button class="card prod" onClick=${() => modif(p)}><${PhotoProduit} p=${p} /><div class="row between" style="align-items:flex-start;flex-wrap:nowrap"><div><h4>${nomProduit(p)}</h4><div class="tp">${p.type_biocide || ''}${p.nom_usuel && p.nom_usuel !== p.nom ? ' · ' + p.nom : ''}</div></div><span class=${'pill ' + s[1]}>${s[0]}</span></div>
         <dl><dt>N° AMM</dt><dd>${p.numero_amm || '—'}</dd>${sa && html`<dt>Substance</dt><dd>${sa}</dd>`}${p.formulation && html`<dt>Forme</dt><dd>${p.formulation}</dd>`}${p.delai_rentree && html`<dt>Rentrée</dt><dd>${p.delai_rentree}</dd>`}</dl></button>`;
     })}</div>`}`;
 }
@@ -63,7 +84,15 @@ function FormProduit({ fermer, p }) {
     } catch (e) { erreur(e); }
   };
   const parPresta = ref.prestations.filter(pr => ref.nuisibles.some(n => n.prestation_code === pr.code));
+  const [photo, setPhoto] = useState(p?.photo_chemin || null);
+  const ajoutPhoto = async () => {
+    if (!p) return toast("Enregistre d'abord le produit, puis ajoute sa photo.", true);
+    try { const c = await changerPhotoProduit(p); if (c) setPhoto(c); } catch (e) { erreur(e); }
+  };
   return html`<${Modal} titre=${p ? nomProduit(p) : 'Nouveau produit'} large onClose=${() => fermer(null)} pied=${html`<button class="btn ghost" onClick=${() => fermer(null)}>Annuler</button><button class="btn pri" onClick=${go}>Enregistrer</button>`}>
+    <div class="row" style="gap:16px;align-items:center"><${PhotoProduit} p=${p ? { ...p, photo_chemin: photo } : { nom: f.nom }} style="width:120px;height:120px" />
+      <div class="stack" style="gap:6px"><b>Photo du produit</b><span class="small muted">Elle s'affiche dans la liste et quand tu choisis un produit sur une intervention.</span>
+        <button type="button" class="btn sm" style="align-self:flex-start" onClick=${ajoutPhoto}><${Icon} n="up" />${photo ? 'Changer la photo' : 'Ajouter une photo'}</button></div></div>
     <div class="form">
       <${Texte} label="Nom du produit *" value=${f.nom} onInput=${set('nom')} /><${Texte} label="Nom que j'utilise" value=${f.nom_usuel} onInput=${set('nom_usuel')} />
       <${Texte} label="N° AMM (ou autre n°)" value=${f.numero_amm} onInput=${set('numero_amm')} placeholder="ex. FR-2014-0127" />

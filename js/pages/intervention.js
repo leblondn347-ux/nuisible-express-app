@@ -11,6 +11,9 @@ import { OngletPostes } from './postes.js';
 import { OngletDelai } from './delai.js';
 import { OngletRapport } from './rapport.js';
 import { ListeDocuments, ajouterDocuments } from './documents.js';
+import { PhotoProduit } from './produits.js';
+import { ChoixDuree } from '../ui.js';
+import { matches, isoFrom, dayKey, timeKey } from '../util.js';
 
 export async function chargerIntervention(id) {
   return lire('inter-' + id, async () => {
@@ -64,7 +67,10 @@ export function Intervention({ id, q }) {
           ${payeur && html`<span class="pill">Facturé à ${payeur.nom_affiche}</span>`}
           ${(dossier.devis_abby || p.visite_devis) && html`<span class=${'pill ' + (DEVIS_STATUTS[dossier.devis_statut]?.[1] || '')}>${DEVIS_STATUTS[dossier.devis_statut]?.[0] || 'Devis'}</span>`}
           ${p.verrouille && html`<span class="pill">🔒 Rapport envoyé</span>`}</div></div>
-      <${Chrono} p=${p} majTout=${majTout} bloque=${bloque} />
+      <div class="stack" style="gap:8px;align-items:flex-end"><${Chrono} p=${p} majTout=${majTout} bloque=${bloque} />
+        ${!bloque && html`<div class="row" style="gap:8px;flex-wrap:wrap;justify-content:flex-end">
+          <button class="btn sm" onClick=${async () => { if (await ouvrir(FenetreModifierRdv, { d, p })) recharger(); }}><${Icon} n="pen" />Modifier</button>
+          ${['fait', 'rapport_envoye', 'facture', 'annule'].includes(p.statut) && html`<button class="btn sm ghost" onClick=${() => rouvrir(p, recharger)}>↺ Rouvrir</button>`}</div>`}</div>
     </div>
     ${bloque && html`<div class="infobox">Ce rapport a été envoyé : seul l'administrateur peut le modifier.</div>`}
     <div class="tabs" role="tablist">${onglets.map(([k, l, n]) => html`<button role="tab" class=${onglet === k ? 'on' : ''} aria-selected=${onglet === k} onClick=${() => setOnglet(k)}>${l}${n ? html`<span class="n">${n}</span>` : ''}</button>`)}</div>
@@ -81,6 +87,64 @@ export function Intervention({ id, q }) {
       ${onglet === 'fin' && html`<${OngletFin} d=${d} p=${p} maj=${maj} majTout=${majTout} recharger=${recharger} allerRapport=${() => setOnglet('rapport')} />`}
     </fieldset>
     ${onglet === 'rapport' && html`<${OngletRapport} d=${d} p=${p} majTout=${majTout} recharger=${recharger} />`}`;
+}
+
+// Rouvrir une intervention terminée (ou rapport envoyé) : elle repasse « à faire » et redevient modifiable
+async function rouvrir(p, recharger) {
+  if (!await confirmer("Rouvrir cette intervention ? Elle repasse « à faire » et tout redevient modifiable. Les rapports déjà envoyés restent dans les documents.", { titre: "Rouvrir l'intervention", oui: 'Rouvrir' })) return;
+  try { await run(sb.from('passages').update({ statut: p.debut_prevu ? 'planifie' : 'a_planifier', verrouille: false }).eq('id', p.id)); toast('Intervention rouverte'); recharger(); } catch (e) { erreur(e); }
+}
+
+// Modifier le rendez-vous : tout se change ici (date, durée, technicien, prestation, client, lieu, nature, statut)
+function FenetreModifierRdv({ d, p, fermer }) {
+  const { dossier } = d;
+  const d0 = p.debut_prevu ? new Date(p.debut_prevu) : null;
+  const [f, setF] = useState({ jour: d0 ? dayKey(d0) : (p.date_cible || ''), heure: d0 ? timeKey(d0) : '09:00',
+    duree: p.debut_prevu && p.fin_prevue ? Math.round((new Date(p.fin_prevue) - d0) / 60000) : 60,
+    technicien_id: p.technicien_id, prestation_code: dossier.prestation_code, nature: p.nature || '', statut: p.statut, site_id: dossier.site_id });
+  const [client, setClient] = useState(d.client);
+  const [sites, setSites] = useState(null);
+  const [clients, setClients] = useState(null);
+  const [rq, setRq] = useState('');
+  const [att, setAtt] = useState(false);
+  const set = k => v => setF(x => ({ ...x, [k]: v }));
+  useEffect(() => { sb.from('sites').select('*').eq('client_id', client.id).is('supprime_le', null).order('principal', { ascending: false }).then(r => setSites(r.data || [])); }, [client.id]);
+  const chargerClients = () => { if (!clients) sb.from('clients').select('id,nom_affiche,ville,telephone').is('supprime_le', null).order('nom_affiche').limit(5000).then(r => setClients(r.data || [])); };
+  const resultats = rq.length >= 2 && clients ? clients.filter(c => matches(rq, c.nom_affiche, c.ville, c.telephone)).slice(0, 6) : [];
+  const go = async () => {
+    setAtt(true);
+    try {
+      const ch = { technicien_id: f.technicien_id || null, nature: f.nature || null, statut: f.statut };
+      if (f.jour) { const deb = isoFrom(f.jour, f.heure || '09:00'); ch.debut_prevu = deb; ch.fin_prevue = new Date(new Date(deb).getTime() + f.duree * 60000).toISOString(); if (!p.date_cible) ch.date_cible = f.jour;
+        if (f.statut === 'a_planifier') ch.statut = 'planifie'; }
+      if (!['rapport_envoye', 'facture'].includes(ch.statut) && p.verrouille) ch.verrouille = false;
+      await run(sb.from('passages').update(ch).eq('id', p.id));
+      const dch = {};
+      if (f.prestation_code !== dossier.prestation_code) dch.prestation_code = f.prestation_code;
+      if (client.id !== dossier.client_id) dch.client_id = client.id;
+      if ((f.site_id || null) !== (dossier.site_id || null) || dch.client_id) dch.site_id = f.site_id || null;
+      if (Object.keys(dch).length) await run(sb.from('dossiers').update(dch).eq('id', dossier.id));
+      toast('✓ Rendez-vous modifié'); fermer(true);
+    } catch (e) { erreur(e); setAtt(false); }
+  };
+  return html`<${Modal} titre="Modifier le rendez-vous" large onClose=${() => fermer(false)} pied=${html`<button class="btn ghost" onClick=${() => fermer(false)}>Annuler</button><button class="btn pri" disabled=${att} onClick=${go}>${att ? 'Enregistrement…' : 'Enregistrer'}</button>`}>
+    <div class="form">
+      <${Texte} label="Jour" type="date" value=${f.jour} onInput=${set('jour')} /><${Texte} label="Heure" type="time" value=${f.heure} onInput=${set('heure')} />
+      <${ChoixDuree} label="Durée prévue" value=${f.duree} onChange=${set('duree')} />
+      ${ref.profils.length > 1 ? html`<${Choix} label="Technicien" value=${f.technicien_id} onChange=${set('technicien_id')} options=${ref.profils.filter(x => x.actif !== false || x.id === p.technicien_id).map(x => [x.id, nomTech(x.id)])} />` : html`<div></div>`}
+    </div>
+    <${Champ} label="Prestation"><div class="prest">${ref.prestations.map(x => html`<button type="button" style=${`--c:${x.couleur}`} aria-pressed=${f.prestation_code === x.code} onClick=${() => set('prestation_code')(x.code)}><span class="dot" style=${`background:${x.couleur}`}></span>${x.nom}</button>`)}</div><//>
+    <${Champ} label="Client">
+      <div class="selbox"><div><b>${client.nom_affiche}</b><div class="small muted">${[client.ville, client.telephone].filter(Boolean).join(' · ')}</div></div></div>
+      <input class="inp" style="margin-top:8px" type="search" placeholder="Changer de client : nom, ville ou téléphone…" value=${rq} onFocus=${chargerClients} onInput=${e => { chargerClients(); setRq(e.target.value); }} />
+      ${resultats.length > 0 && html`<div class="sugg">${resultats.map(c => html`<button type="button" onClick=${() => { setClient(c); set('site_id')(null); setRq(''); }}><b>${c.nom_affiche}</b> <span class="muted">${c.ville || ''}</span></button>`)}</div>`}<//>
+    ${sites && sites.length > 0 && html`<${Choix} label="Adresse d'intervention" value=${f.site_id} onChange=${set('site_id')} options=${sites.map(s => [s.id, (s.nom ? s.nom + ' — ' : '') + adresseDe(s)])} />`}
+    <div class="form">
+      <${TexteListe} label="Nature du passage" value=${f.nature} onInput=${set('nature')} options=${liste('nature_passage')} />
+      <${Choix} label="Statut" vide=${false} value=${f.statut} onChange=${set('statut')} options=${Object.entries(STATUTS).map(([k, [l]]) => [k, l])} />
+    </div>
+    ${p.verrouille && html`<p class="small muted" style="margin:0">Ce passage était verrouillé (rapport envoyé ou facturé). En choisissant un autre statut, il redevient modifiable.</p>`}
+  <//>`;
 }
 
 function Chrono({ p, majTout, bloque }) {
@@ -111,7 +175,7 @@ function OngletInfos({ d, p, maj, recharger }) {
   const lieu = site || client;
   const adr = adresseDe(lieu);
   const changerLieu = async () => { if (await ouvrir(FenetreLieu, { dossier, client })) recharger(); };
-  const replanifier = async () => { if (await ouvrir(FenetrePlanifier, { p: { ...p, client: client.nom_affiche, prestation: prestation(dossier.prestation_code).nom } })) recharger(); };
+  const replanifier = async () => { if (await ouvrir(FenetreModifierRdv, { d, p })) recharger(); };
   const ajouterPassage = async () => {
     try {
       const n = await run(sb.from('passages').insert({ dossier_id: dossier.id, nature: 'Contrôle', statut: 'a_planifier', technicien_id: p.technicien_id, cree_par: moi.profil?.id }).select().single());
@@ -173,7 +237,7 @@ function OngletInfos({ d, p, maj, recharger }) {
       </div></div>
     </div>
     <div class="stack">
-      <div class="card"><div class="ch"><h3>Rendez-vous</h3><div class="row"><button class="btn sm ghost" onClick=${gcal}>Google Agenda</button><button class="btn sm" onClick=${replanifier}><${Icon} n="cal" />${p.debut_prevu ? 'Déplacer' : 'Planifier'}</button></div></div>
+      <div class="card"><div class="ch"><h3>Rendez-vous</h3><div class="row"><button class="btn sm ghost" onClick=${gcal}>Google Agenda</button><button class="btn sm pri" onClick=${replanifier}><${Icon} n="pen" />Modifier le rendez-vous</button></div></div>
         <div class="kv" style="margin-bottom:14px"><div><label>Date</label><p>${p.debut_prevu ? fmtDateTime(p.debut_prevu) : 'À planifier'}</p></div>
           <div><label>Durée sur place</label><p>${p.duree_minutes != null ? fmtDuree(p.duree_minutes) : '—'}</p></div>
           ${p.confirmation_envoyee_le && html`<div><label>Confirmation</label><p>${p.confirmation_canal === 'sms' ? 'SMS' : 'E-mail'} le ${fmtDate(p.confirmation_envoyee_le)}</p></div>`}
@@ -339,41 +403,50 @@ function OngletProduits({ d, p, recharger }) {
   const proposes = produitsPour(nuis);
   const prevus = p.details?.produits_prevus || [];
   const [lignes, setLignes] = useState(d.produits);
+  const [ouverte, setOuverte] = useState(null);
+  const [choisir, setChoisir] = useState(d.produits.length === 0);
+  const [tous, setTous] = useState(!proposes.length);
+  const [rq, setRq] = useState('');
   const ajouterProduit = async pid => {
     const pr = produit(pid); if (!pr) return;
     const row = { passage_id: p.id, produit_id: pid, numero_amm: pr.numero_amm, unite: pr.unite || null, nuisible_id: nuis[0] || null };
-    try { const r = await ajouter('passages_produits', row); setLignes(l => [...l, r]); d.produits.push(r); } catch (e) { erreur(e); }
+    try { const r = await ajouter('passages_produits', row); setLignes(l => [...l, r]); d.produits.push(r); setOuverte(r.id); setChoisir(false); setRq(''); } catch (e) { erreur(e); }
   };
   const majLigne = (l, ch) => { Object.assign(l, ch); setLignes(x => [...x]); differe('pp-' + l.id, () => enregistrer('passages_produits', { ...l }).catch(erreur)); };
   const retirer = async l => {
-    if (!(await confirmer(`Retirer ${produit(l.produit_id)?.nom || 'ce produit'} de l'intervention ?`))) return;
+    if (!(await confirmer(`Retirer ${nomProduit(produit(l.produit_id)) || 'ce produit'} de l'intervention ?`))) return;
     try { await run(sb.from('passages_produits').delete().eq('id', l.id)); setLignes(x => x.filter(y => y !== l)); d.produits.splice(d.produits.indexOf(l), 1); } catch (e) { erreur(e); }
   };
-  const autres = ref.produits.filter(x => x.actif && !proposes.includes(x));
-  const [choix, setChoix] = useState('');
+  const base = tous ? ref.produits.filter(x => x.actif) : proposes;
+  const tuiles = [...prevus.map(produit).filter(Boolean).filter(x => !base.includes(x)), ...base]
+    .filter(x => !rq || matches(rq, x.nom, x.nom_usuel, x.numero_amm));
+  const resume = l => [l.numero_lot && 'Lot ' + l.numero_lot, l.quantite != null && l.quantite !== '' && `${l.quantite} ${l.unite || ''}`.trim(), l.methode, l.zone].filter(Boolean).join(' · ');
   return html`<div class="stack" style="margin-top:18px">
     <div class="card"><div class="ch"><h3>Produits utilisés</h3><span class="small muted">Inscrits au registre des biocides avec n° AMM et lot</span></div>
-      ${prevus.filter(x => !lignes.some(l => l.produit_id === x)).length > 0 && html`<div class="row" style="margin-bottom:12px"><span class="small muted">Prévus :</span>
-        ${prevus.filter(x => !lignes.some(l => l.produit_id === x)).map(x => html`<button class="btn sm" onClick=${() => ajouterProduit(x)}><${Icon} n="plus" />${nomProduit(produit(x))}</button>`)}</div>`}
-      ${lignes.length === 0 ? html`<${Vide}>Aucun produit noté pour ce passage.<//>` : lignes.map(l => { const pr = produit(l.produit_id) || {}; return html`
-        <div style="padding:12px 0;border-top:1px solid var(--line)" class="stack">
-          <div class="row between"><div><b>${nomProduit(pr)}</b> <span class="small muted">${pr.type_biocide || ''}</span></div>
-            <div class="row">${(pr.liens?.fds_edialux_url || pr.liens?.fds_url || pr.fds_document_id) && html`<a class="link small" href=${'#/produits?id=' + pr.id}>Fiche produit</a>`}
+      ${lignes.length === 0 && !choisir && html`<${Vide}>Aucun produit noté pour ce passage.<//>`}
+      ${lignes.map(l => { const pr = produit(l.produit_id) || {}; const ouv = ouverte === l.id; return html`
+        <div class="ligne-prod"><${PhotoProduit} p=${pr} />
+          <div style="min-width:0"><b>${nomProduit(pr)}</b><div class="small muted">${resume(l) || (pr.numero_amm ? 'AMM ' + pr.numero_amm : 'Touche « Modifier » pour indiquer le lot et la quantité')}</div></div>
+          <div class="row" style="gap:6px"><button class="btn sm ghost" onClick=${() => setOuverte(ouv ? null : l.id)}><${Icon} n="pen" />${ouv ? 'Fermer' : 'Modifier'}</button>
             <button class="iconbtn" onClick=${() => retirer(l)} aria-label="Retirer"><${Icon} n="trash" /></button></div></div>
-          <div class="form" style="grid-template-columns:repeat(3,1fr)">
+        ${ouv && html`<div class="form" style="padding:4px 0 16px">
             <${Texte} label="N° AMM" value=${l.numero_amm} onInput=${v => majLigne(l, { numero_amm: v || null })} />
             <${Texte} label="N° de lot" value=${l.numero_lot} onInput=${v => majLigne(l, { numero_lot: v || null })} />
-            <div class="row" style="gap:6px;align-items:flex-end"><div style="flex:1"><${Texte} label="Quantité" type="number" step="any" value=${l.quantite} onInput=${v => majLigne(l, { quantite: v === '' ? null : +v })} /></div>
-              <div style="width:80px"><${TexteListe} label="Unité" value=${l.unite} onInput=${v => majLigne(l, { unite: v || null })} options=${['g', 'kg', 'mL', 'L', 'bloc(s)', 'sachet(s)', 'cartouche(s)', 'dose(s)']} /></div></div>
+            <${Texte} label="Quantité" type="number" step="any" value=${l.quantite} onInput=${v => majLigne(l, { quantite: v === '' ? null : +v })} />
+            <${TexteListe} label="Unité" value=${l.unite} onInput=${v => majLigne(l, { unite: v || null })} options=${['g', 'kg', 'mL', 'L', 'bloc(s)', 'sachet(s)', 'cartouche(s)', 'dose(s)']} />
             <${TexteListe} label="Mode d'application" value=${l.methode} onInput=${v => majLigne(l, { methode: v || null })} options=${liste('mode_application')} />
-            <div style="grid-column:span 2"><${Texte} label="Zone" value=${l.zone} onInput=${v => majLigne(l, { zone: v || null })} /></div>
-          </div></div>`; })}
-      <div class="row" style="margin-top:14px">
-        <select class="inp" style="max-width:360px" value=${choix} onChange=${e => { setChoix(''); e.target.value && ajouterProduit(e.target.value); }}>
-          <option value="">+ Ajouter un produit…</option>
-          ${proposes.length > 0 && html`<optgroup label="Proposés pour ces nuisibles">${proposes.map(x => html`<option value=${x.id}>${nomProduit(x)}${x.numero_amm ? ' — ' + x.numero_amm : ''}</option>`)}</optgroup>`}
-          <optgroup label=${proposes.length ? 'Autres produits' : 'Mes produits'}>${autres.map(x => html`<option value=${x.id}>${nomProduit(x)}${x.numero_amm ? ' — ' + x.numero_amm : ''}</option>`)}</optgroup>
-        </select></div>
+            <${Texte} label="Zone" value=${l.zone} onInput=${v => majLigne(l, { zone: v || null })} />
+            ${(pr.liens?.fds_edialux_url || pr.liens?.fds_url || pr.fds_document_id) && html`<a class="link small" href=${'#/produits?id=' + pr.id}>Voir la fiche produit</a>`}
+          </div>`}`; })}
+      ${!choisir ? html`<button class="btn pri" style="margin-top:16px" onClick=${() => setChoisir(true)}><${Icon} n="plus" />Ajouter un produit</button>` : html`
+        <div class="stack" style="margin-top:18px;gap:12px">
+          <div class="row between"><b>Choisis le produit</b>${lignes.length > 0 && html`<button class="link small" onClick=${() => setChoisir(false)}>Fermer</button>`}</div>
+          <input class="inp" type="search" placeholder="Chercher un produit…" value=${rq} onInput=${e => { setRq(e.target.value); if (e.target.value) setTous(true); }} />
+          ${proposes.length > 0 && html`<div class="chips"><button aria-pressed=${!tous} onClick=${() => setTous(false)}>Proposés pour ces nuisibles</button><button aria-pressed=${tous} onClick=${() => setTous(true)}>Tous mes produits</button></div>`}
+          ${tuiles.length === 0 ? html`<p class="small muted">Aucun produit trouvé.</p>` : html`<div class="tuiles-prod">${tuiles.map(x => html`<button class="tuile-prod" onClick=${() => ajouterProduit(x.id)}>
+            <${PhotoProduit} p=${x} /><b>${nomProduit(x)}</b><small>${[x.type_biocide, x.numero_amm].filter(Boolean).join(' · ') || ' '}</small></button>`)}</div>`}
+          <p class="small muted" style="margin:0">Pour ajouter la photo d'un produit : menu Produits, touche le produit, puis « Ajouter une photo ».</p>
+        </div>`}
     </div></div>`;
 }
 
