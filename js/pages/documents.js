@@ -10,12 +10,12 @@ const icone = d => { const e = extOf(d.nom) || extOf(d.chemin); return /jpe?g|pn
 export async function ouvrirDoc(d) { const u = await urlFichier('documents', d.chemin); if (u) window.open(u, '_blank'); else toast("Impossible d'ouvrir le fichier.", true); }
 export async function telechargerDoc(d) { try { telecharger(await blobFichier('documents', d.chemin), d.nom.includes('.') ? d.nom : d.nom + '.' + extOf(d.chemin)); } catch (e) { erreur(e); } }
 
-export async function ajouterDocuments(fichiers, ratt = {}, type = 'Autre') {
+export async function ajouterDocuments(fichiers, ratt = {}, type = 'Autre', date = null) {
   const out = [];
   for (const f of fichiers) {
     const id = uuid(), chemin = cheminEntreprise('documents', ratt.client_id || 'entreprise', `${dayKey(new Date())}-${fileSafe(f.name.replace(/\.[^.]+$/, ''))}-${id.slice(0, 6)}.${extOf(f.name) || 'bin'}`);
     await envoyerFichier('documents', chemin, f);
-    out.push(await ajouter('documents', { id, type_document: type, nom: f.name, chemin, type_mime: f.type || null, taille_octets: f.size, date_document: dayKey(new Date()), cree_par: moi.profil?.id, ...ratt }));
+    out.push(await ajouter('documents', { id, type_document: type, nom: f.name, chemin, type_mime: f.type || null, taille_octets: f.size, date_document: date || dayKey(new Date()), cree_par: moi.profil?.id, ...ratt }));
   }
   return out;
 }
@@ -72,24 +72,24 @@ function LigneDoc({ d, maj, client }) {
 }
 
 // Bloc documents d'une fiche (client…)
-export function ListeDocuments({ filtre, rattachement }) {
+export function ListeDocuments({ filtre, rattachement, typeDefaut = 'Autre', date = null }) {
   const [docs, recharger] = useCharge(() => {
     let r = sb.from('documents').select('*').is('supprime_le', null).order('date_document', { ascending: false }).order('cree_le', { ascending: false });
     Object.entries(filtre).forEach(([k, v]) => (r = r.eq(k, v)));
     return lire('docs-' + JSON.stringify(filtre), () => run(r));
   }, [JSON.stringify(filtre)]);
-  const [type, setType] = useState('Autre');
+  const [type, setType] = useState(typeDefaut);
   const [att, setAtt] = useState(false);
   const ajout = async () => {
     const f = await choisirFichier({ multiple: true }); if (!f.length) return;
     setAtt(true);
-    try { await ajouterDocuments(f, rattachement, type); toast(`${f.length} document(s) ajouté(s)`); recharger(); } catch (e) { erreur(e); }
+    try { await ajouterDocuments(f, rattachement, type, date); toast(`${f.length} document(s) ajouté(s)`); recharger(); } catch (e) { erreur(e); }
     setAtt(false);
   };
   const ajoutDrive = async () => {
     const f = await choisirDansDrive(); if (!f?.length) return;
     setAtt(true);
-    try { await ajouterDocuments(f, rattachement, type); toast(`${f.length} document(s) ajouté(s) depuis le Drive`); recharger(); } catch (e) { erreur(e); }
+    try { await ajouterDocuments(f, rattachement, type, date); toast(`${f.length} document(s) ajouté(s) depuis le Drive`); recharger(); } catch (e) { erreur(e); }
     setAtt(false);
   };
   const zip = async () => {
@@ -104,7 +104,7 @@ export function ListeDocuments({ filtre, rattachement }) {
     setAtt(false);
   };
   return html`<div class="stack" style="gap:10px">
-    <div class="row"><select class="inp" style="max-width:220px" value=${type} onChange=${e => setType(e.target.value)} aria-label="Type de document">${(liste('type_document').length ? liste('type_document') : ['Autre']).map(t => html`<option selected=${t === type}>${t}</option>`)}</select>
+    <div class="row"><select class="inp" style="max-width:220px" value=${type} onChange=${e => setType(e.target.value)} aria-label="Type de document">${[...new Set([...(liste('type_document').length ? liste('type_document') : ['Autre']), type])].map(t => html`<option selected=${t === type}>${t}</option>`)}</select>
       <button class="btn sm" disabled=${att} onClick=${ajout}><${Icon} n="up" />${att ? 'Envoi…' : 'Ajouter des fichiers'}</button>
       ${googlePret() && html`<button class="btn sm ghost" disabled=${att} onClick=${ajoutDrive}><${Icon} n="up" />Depuis Google Drive</button>`}
       ${docs?.length > 1 && html`<button class="btn sm ghost" disabled=${att} onClick=${zip}><${Icon} n="dl" />Tout télécharger (.zip)</button>`}</div>

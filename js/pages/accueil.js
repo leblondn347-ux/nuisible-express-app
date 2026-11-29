@@ -88,6 +88,7 @@ export function Accueil() {
               <p><b>${r.titre}</b><br /><span class=${r.echeance < today() ? 'pill bad' : 'muted small'}>${r.echeance < today() ? 'En retard · ' : ''}${fmtDate(r.echeance)}</span></p>
               <div class="acts">${lienRappel(r) && html`<a class="btn sm" href=${lienRappel(r)}>Ouvrir</a>`}<button class="btn sm ghost" onClick=${() => faitRappel(r)}><${Icon} n="check" />Fait</button></div></div></div>`)}
         </div>
+        <a class="btn ghost" href="#/nouvelle?visite=1"><${Icon} n="cal" />Nouvelle visite pour devis</a>
         <a class="btn ghost" href="#/nouvelle?direct=1"><${Icon} n="live" />Intervention en direct (sur place)</a>
       </div>
     </div>`;

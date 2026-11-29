@@ -1,6 +1,6 @@
 // Lectures communes à plusieurs écrans
 import { sb, run, lire, moi, ref } from './db.js';
-import { fmtDateLong, fmtTime, fmtDate, remplir, isoFrom, addDays, dayKey } from './util.js';
+import { fmtDateLong, fmtTime, fmtDate, remplir, isoFrom, addDays, dayKey, marquerVisite } from './util.js';
 
 // Passages d'une période (planning, accueil), avec le matériel à apporter
 export async function passagesPeriode(debut, fin) {
@@ -13,13 +13,13 @@ export async function passagesPeriode(debut, fin) {
       run(sb.from('v_a_apporter').select('*').in('passage_id', ids)),
       run(sb.from('passages').select('id,nature,confirmation_envoyee_le,details,delai_rentree_requis,materiel_a_prevoir').in('id', ids)),
     ]) : [[], []];
-    return pl.map(p => ({ ...p, apporter: ap.find(a => a.passage_id === p.passage_id), extra: ps.find(x => x.id === p.passage_id) || {} }));
+    return pl.map(marquerVisite).map(p => ({ ...p, apporter: ap.find(a => a.passage_id === p.passage_id), extra: ps.find(x => x.id === p.passage_id) || {} }));
   });
 }
 
 export async function aPlanifier() {
   return lire('a-planifier', () => run(sb.from('v_planning').select('*').in('statut', ['a_planifier', 'a_repasser'])
-    .is('debut_prevu', null).order('date_cible', { nullsFirst: false }).limit(200)));
+    .is('debut_prevu', null).order('date_cible', { nullsFirst: false }).limit(200)).then(l => l.map(marquerVisite)));
 }
 
 // Texte « à apporter » lisible
@@ -53,13 +53,13 @@ export const adresseDe = o => o ? [o.adresse, o.complement_adresse, [o.code_post
 
 // Dossier + passage : création d'une intervention
 export async function creerIntervention({ client_id, site_id, prestation_code, nuisibles = [], titre, description, ordre_service, devis_abby, devis_statut, montant_ht, reference,
-  jour, heure, duree = 60, nature, produits_prevus = [], materiel_a_prevoir, delai_rentree_requis, technicien_id, enDirect, details = {}, position }) {
+  jour, heure, duree = 60, nature, produits_prevus = [], materiel_a_prevoir, delai_rentree_requis, technicien_id, enDirect, details = {}, position, visite_devis = false }) {
   const dossier = await run(sb.from('dossiers').insert({ client_id, site_id: site_id || null, prestation_code, titre: titre || null, description: description || null,
     ordre_service: ordre_service || null, devis_abby: devis_abby || null, devis_statut: devis_statut || 'en_cours', montant_ht: montant_ht === '' || montant_ht == null ? null : +String(montant_ht).replace(',', '.'), reference: reference || null, responsable_id: technicien_id || moi.profil?.id, cree_par: moi.profil?.id }).select().single());
   if (nuisibles.length) await run(sb.from('dossiers_nuisibles').insert(nuisibles.map(n => ({ dossier_id: dossier.id, nuisible_id: n }))));
   const debut = enDirect ? new Date().toISOString() : (jour ? isoFrom(jour, heure) : null);
   const passage = await run(sb.from('passages').insert({
-    dossier_id: dossier.id, nature: nature || null, statut: debut ? 'planifie' : 'a_planifier', date_cible: jour || null,
+    dossier_id: dossier.id, visite_devis: !!visite_devis, nature: nature || (visite_devis ? 'Visite devis' : null), statut: debut ? 'planifie' : 'a_planifier', date_cible: jour || null,
     debut_prevu: debut, fin_prevue: debut ? new Date(new Date(debut).getTime() + duree * 60000).toISOString() : null,
     technicien_id: technicien_id || moi.profil?.id, produit_prevu_id: produits_prevus[0] || null, materiel_a_prevoir: materiel_a_prevoir || null,
     delai_rentree_requis: !!delai_rentree_requis, details: { ...details, ...(produits_prevus.length ? { produits_prevus } : {}) }, cree_par: moi.profil?.id,

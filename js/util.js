@@ -100,6 +100,20 @@ export const position = (timeout = 10000) => new Promise(res => {
 
 // Adresse <-> position : service public gratuit de la Base Adresse Nationale
 // Statut d'un devis (Abby) : en cours, accepté ou refusé
+// Glisser le doigt à gauche / à droite (mois ou semaine suivante / précédente)
+export function glisser(precedent, suivant) {
+  let x0 = null, y0 = null;
+  return {
+    onTouchStart: e => { const t = e.touches[0]; x0 = t.clientX; y0 = t.clientY; },
+    onTouchEnd: e => {
+      if (x0 == null) return; const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0; x0 = null;
+      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) (dx < 0 ? suivant : precedent)();
+    },
+  };
+}
+// Visite pour faire un devis : rendez-vous à part, avec sa propre couleur dans le planning
+export const VISITE_DEVIS = { couleur: '#D6337A', nom: 'Visite devis' };
+export const marquerVisite = p => p?.visite_devis ? { ...p, couleur: VISITE_DEVIS.couleur, prestation: VISITE_DEVIS.nom + ' · ' + p.prestation } : p;
 export const DEVIS_STATUTS = { en_cours: ['Devis en cours', 'warn'], accepte: ['Devis accepté', 'ok'], refuse: ['Devis refusé', 'bad'] };
 export const fmtEuros = n => n == null || n === '' ? '' : Number(n).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
 

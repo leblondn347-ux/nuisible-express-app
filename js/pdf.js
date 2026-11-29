@@ -8,7 +8,7 @@ const OR = [217, 84, 30], NOIR = [17, 17, 17], GRIS = [107, 105, 101], LIGNE = [
 const nomP = p => p ? (p.nom_usuel || p.nom) : '';
 
 // Logo choisi dans Réglages, sinon le logo fourni avec l'appli
-const logoEntreprise = async (e, max) => (e.logo_chemin && await image('entreprise', e.logo_chemin, max, false)) || image(null, new URL('../icons/icon-512.png', import.meta.url).href, max, false);
+const logoEntreprise = async (e, max) => (e.logo_chemin && await image('entreprise', e.logo_chemin, max, false)) || image(null, new URL('../icons/logo-entreprise-512.png', import.meta.url).href, max, false);
 async function image(bucket, chemin, max = 1400, jpeg = true) {
   if (!chemin) return null;
   try {
