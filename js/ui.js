@@ -124,6 +124,17 @@ export function TexteListe({ label, value, onInput, options, full, id, placehold
     <input class="inp" list=${lid} value=${value ?? ''} placeholder=${placeholder} onInput=${e => onInput(e.target.value)} />
     <datalist id=${lid}>${(options || []).map(o => html`<option value=${o} />`)}</datalist><//>`;
 }
+// Durée : heures + minutes, ou demi-journée / journée en un clic (valeur en minutes)
+export function ChoixDuree({ label = 'Durée', value, onChange, full }) {
+  const v = Math.max(0, +value || 0), hh = Math.floor(v / 60), mm = v % 60;
+  const maj = (h, m) => onChange(Math.max(15, h * 60 + m));
+  return html`<${Champ} label=${label} full=${full}>
+    <div class="row" style="gap:6px;flex-wrap:wrap">
+      <select class="inp" style="width:auto" aria-label="Heures" value=${hh} onChange=${e => maj(+e.target.value, mm)}>${Array.from({ length: 13 }, (_, i) => html`<option value=${i} selected=${i === hh}>${i} h</option>`)}</select>
+      <select class="inp" style="width:auto" aria-label="Minutes" value=${mm} onChange=${e => maj(hh, +e.target.value)}>${[0, 15, 30, 45].concat([0, 15, 30, 45].includes(mm) ? [] : [mm]).map(i => html`<option value=${i} selected=${i === mm}>${String(i).padStart(2, '0')} min</option>`)}</select>
+      <div class="chips"><button type="button" aria-pressed=${v === 240} onClick=${() => onChange(240)}>½ journée</button><button type="button" aria-pressed=${v === 480} onClick=${() => onChange(480)}>Journée</button></div>
+    </div><//>`;
+}
 export const Bascule = ({ on, onChange, label, aide }) => html`<div class="switchrow">
   <div><b>${label}</b>${aide && html`<div class="small muted">${aide}</div>`}</div>
   <button class="toggle" type="button" aria-pressed=${!!on} aria-label=${label} onClick=${() => onChange(!on)}></button></div>`;

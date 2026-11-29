@@ -1,9 +1,10 @@
 // Contrats à l'année : création des passages, nombre de passages modifiable, renouvellement
-import { html, useState, useEffect, Icon, Titre, Statut, Chargement, Vide, useCharge, ouvrir, Texte, Choix, Champ, Pastilles, Bascule, erreur, toast, aller, confirmer, useRefData } from '../ui.js';
+import { html, useState, useEffect, Icon, Titre, Statut, Chargement, Vide, useCharge, ouvrir, Texte, Choix, Champ, Pastilles, Bascule, ChoixDuree, erreur, toast, aller, confirmer, useRefData } from '../ui.js';
 import { sb, run, moi, ref, prestation, lire, estAdmin } from '../db.js';
 import { adresseDe } from '../data.js';
-import { ChoixNuisibles } from './nouvelle.js';
+import { ChoixNuisibles, HACCP, AIDE_HACCP, defautsPresta } from './nouvelle.js';
 import { FenetrePlanifier } from './planning.js';
+import { FormSite } from './clients.js';
 import { fmtDate, fmtDateTime, matches, today, CONTRAT_STATUTS, SOUS_TYPES, addDays, dayKey, cls } from '../util.js';
 
 export function Contrats() {
@@ -110,17 +111,19 @@ export function FicheContrat({ id, q }) {
       <div class="stack">
         <div class="card stack"><h3>Client et lieu</h3>
           <${ChoixClient} value=${c.client_id} onChange=${v => setC(x => ({ ...x, client_id: v, site_id: null }))} />
-          ${sites.length > 0 && html`<${Choix} label="Lieu" vide=${false} value=${c.site_id} onChange=${set('site_id')} options=${sites.map(s => [s.id, (s.nom ? s.nom + ' — ' : '') + adresseDe(s)])} />`}
+          ${sites.length > 0 && html`<${Choix} label="Lieu d'intervention" vide=${false} value=${c.site_id} onChange=${set('site_id')} options=${sites.map(s => [s.id, (s.nom ? s.nom + ' — ' : '') + adresseDe(s)])} />`}
+          ${c.client_id && html`<button type="button" class="btn sm ghost" style="align-self:flex-start" onClick=${async () => { const s = await ouvrir(FormSite, { client: { id: c.client_id } }); if (s?.id) { setSites(x => [...x, s]); set('site_id')(s.id); } }}><${Icon} n="pin" />Autre adresse d'intervention</button>`}
           <p class="small muted" style="margin:0">Le syndic ou l'agence rattaché(e) au client est facturé(e) automatiquement.</p></div>
         <div class="card stack"><h3>Prestation</h3>
-          <div class="prest">${ref.prestations.map(p => html`<button type="button" style=${`--c:${p.couleur}`} aria-pressed=${c.prestation_code === p.code} onClick=${() => { set('prestation_code')(p.code); setNuis([]); }}><span class="dot" style=${`background:${p.couleur}`}></span>${p.nom}</button>`)}</div>
+          <div class="prest">${ref.prestations.map(p => html`<button type="button" style=${`--c:${p.couleur}`} aria-pressed=${c.prestation_code === p.code} onClick=${() => { set('prestation_code')(p.code); setNuis(defautsPresta(p.code).nuisibles); }}><span class="dot" style=${`background:${p.couleur}`}></span>${p.nom}</button>`)}</div>
+          ${c.prestation_code === HACCP && html`<p class="small muted" style="margin:0">${AIDE_HACCP} Le nombre de passages par an se règle ci-dessous (moins de passages possibles selon le type de société).</p>`}
           <${Champ} label="Nuisible(s)"><${ChoixNuisibles} presta=${c.prestation_code} valeurs=${nuis} onChange=${setNuis} /><//></div>
         <div class="card stack"><h3>Rythme</h3><div class="form">
           <${Texte} label="Début du contrat" type="date" value=${c.date_debut} onInput=${set('date_debut')} />
           <${Texte} label="Durée (mois)" type="number" min="1" value=${c.duree_mois} onInput=${set('duree_mois')} />
           <${Texte} label="Nombre de passages par an" type="number" min="1" max="52" value=${c.passages_par_an} onInput=${set('passages_par_an')} hint=${!nouveau ? 'Si tu le changes, les passages à venir encore vides sont recalculés.' : 'Les passages sont répartis sur l’année.'} />
           <${Texte} label="Heure habituelle (facultatif)" type="time" value=${c.heure_habituelle} onInput=${set('heure_habituelle')} hint="Sans heure : passages « à planifier »" />
-          <${Texte} label="Durée d'un passage (min)" type="number" step="15" value=${c.duree_passage_min} onInput=${set('duree_passage_min')} />
+          <${ChoixDuree} label="Durée d'un passage" value=${c.duree_passage_min} onChange=${set('duree_passage_min')} />
           <${Texte} label="Prix annuel HT (info)" type="number" step="0.01" value=${c.prix_annuel_ht} onInput=${set('prix_annuel_ht')} hint="La facture reste dans Abby" />
           <${Texte} label="Rappel avant chaque passage (jours)" type="number" value=${c.rappel_passage_jours} onInput=${set('rappel_passage_jours')} />
           <${Texte} label="Rappel avant la fin (jours)" type="number" value=${c.rappel_fin_jours} onInput=${set('rappel_fin_jours')} />

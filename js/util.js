@@ -99,6 +99,10 @@ export const position = (timeout = 10000) => new Promise(res => {
 });
 
 // Adresse <-> position : service public gratuit de la Base Adresse Nationale
+// Statut d'un devis (Abby) : en cours, accepté ou refusé
+export const DEVIS_STATUTS = { en_cours: ['Devis en cours', 'warn'], accepte: ['Devis accepté', 'ok'], refuse: ['Devis refusé', 'bad'] };
+export const fmtEuros = n => n == null || n === '' ? '' : Number(n).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
+
 export async function chercherAdresse(q) {
   if (!q || q.trim().length < 4) return [];
   try {
@@ -107,6 +111,28 @@ export async function chercherAdresse(q) {
     return (j.features || []).map(f => ({ label: f.properties.label, adresse: f.properties.name, code_postal: f.properties.postcode, ville: f.properties.city, lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0] }));
   } catch (e) { return []; }
 }
+// Recherche d'une entreprise en ligne (annuaire officiel des entreprises : nom, SIREN ou SIRET)
+const casse = t => (t || '').toLowerCase().replace(/(^|[\s'’-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
+export async function chercherEntreprise(q) {
+  if (!q || q.trim().length < 3) return [];
+  try {
+    const r = await fetch('https://recherche-entreprises.api.gouv.fr/search?per_page=6&q=' + encodeURIComponent(q.trim()));
+    const j = await r.json();
+    return (j.results || []).map(e => {
+      const s = e.siege || {};
+      const rue = [s.numero_voie, s.indice_repetition, s.type_voie, s.libelle_voie].filter(Boolean).join(' ');
+      const dir = (e.dirigeants || []).find(d => d.type_personne !== 'personne morale' && d.nom);
+      return {
+        nom: e.nom_raison_sociale || e.nom_complet, nom_complet: e.nom_complet, siren: e.siren, siret: s.siret || '',
+        adresse_complete: s.adresse || '', adresse: casse(rue), complement_adresse: casse(s.complement_adresse), code_postal: s.code_postal || '', ville: casse(s.libelle_commune),
+        lat: s.latitude ? +s.latitude : null, lng: s.longitude ? +s.longitude : null, ferme: e.etat_administratif === 'C' || s.etat_administratif === 'F',
+        dirigeant: dir ? [casse(dir.prenoms), dir.nom, dir.qualite && '(' + dir.qualite + ')'].filter(Boolean).join(' ') : '',
+        etablissements: (e.matching_etablissements || []).filter(x => x.siret !== s.siret).slice(0, 5).map(x => ({ siret: x.siret, adresse_complete: x.adresse, lat: x.latitude ? +x.latitude : null, lng: x.longitude ? +x.longitude : null })),
+      };
+    });
+  } catch (e) { return []; }
+}
+
 export async function adresseDepuisPosition(lat, lng) {
   try {
     const r = await fetch(`https://api-adresse.data.gouv.fr/reverse/?lat=${lat}&lon=${lng}`);

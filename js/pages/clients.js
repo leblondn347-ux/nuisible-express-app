@@ -2,7 +2,7 @@
 import { html, useState, useEffect, Icon, Titre, Presta, Statut, Chargement, Vide, useCharge, Modal, ouvrir, Texte, Choix, Champ, Pastilles, erreur, toast, aller, confirmer, choisirFichier } from '../ui.js';
 import { sb, run, moi, ref, lire, estAdmin, corbeille, prestation } from '../db.js';
 import { adresseDe, nomClient } from '../data.js';
-import { matches, fmtDate, telHref, smsHref, mailHref, mapsHref, chercherAdresse, SOUS_TYPES, CONTRAT_STATUTS, debounce, telecharger, cls } from '../util.js';
+import { matches, fmtDate, telHref, smsHref, mailHref, mapsHref, chercherAdresse, chercherEntreprise, SOUS_TYPES, CONTRAT_STATUTS, DEVIS_STATUTS, fmtEuros, debounce, telecharger, cls } from '../util.js';
 import { ListeDocuments } from './documents.js';
 import { googlePret, lireContactsGoogle } from '../google.js';
 
@@ -73,12 +73,36 @@ export function FormClient({ fermer, client, donneur_ordre_id, adresseInitiale }
   <//>`;
 }
 
+// Recherche de la société en ligne : remplit nom, SIRET, adresse du siège et dirigeant d'un coup
+function RechercheSociete({ c, set }) {
+  const [txt, setTxt] = useState('');
+  const [res, setRes] = useState(null);
+  const lance = useState(() => debounce(async t => setRes(t.trim().length >= 3 ? await chercherEntreprise(t) : null), 450))[0];
+  const choisir = async e => {
+    setRes(null); setTxt('');
+    set('raison_sociale')(e.nom); set('siret')(e.siret);
+    if (e.dirigeant && !c.contact_nom) set('contact_nom')(e.dirigeant);
+    const a = (await chercherAdresse(e.adresse_complete))[0];
+    const ok = a && a.code_postal === e.code_postal;
+    set('adresse')(ok ? a.adresse : e.adresse); set('code_postal')(e.code_postal); set('ville')(ok ? a.ville : e.ville);
+    set('latitude')(ok ? a.lat : e.lat); set('longitude')(ok ? a.lng : e.lng);
+    if (e.complement_adresse && !c.complement_adresse) set('complement_adresse')(e.complement_adresse);
+    toast('Fiche remplie depuis l’annuaire des entreprises');
+  };
+  return html`<${Champ} label="Chercher la société en ligne" full hint="Nom de la société, SIREN ou SIRET : la raison sociale, le SIRET et l'adresse du siège se remplissent tout seuls.">
+    <input class="inp" type="search" value=${txt} placeholder="ex. AT ELEC Montpellier, ou n° SIRET" onInput=${e => { setTxt(e.target.value); lance(e.target.value); }} />
+    ${res && (res.length ? html`<div class="sugg">${res.map(e => html`<button type="button" onClick=${() => choisir(e)}><b>${e.nom}</b>${e.ferme ? html` <span class="pill bad">fermée</span>` : ''}
+        <span class="muted small" style="display:block">${[e.adresse_complete, e.siret && 'SIRET ' + e.siret].filter(Boolean).join(' · ')}</span></button>`)}</div>`
+      : html`<p class="small muted" style="margin:4px 0 0">Aucune société trouvée.</p>`)}<//>`;
+}
+
 export function ChampsClient({ c, set, pros, sugg, setSugg, cherche }) {
   const pro = c.type === 'professionnel';
   const choisirAdr = a => { set('adresse')(a.adresse); set('code_postal')(a.code_postal); set('ville')(a.ville); set('latitude')(a.lat); set('longitude')(a.lng); setSugg([]); };
   return html`<div class="form">
     <${Champ} label="Type de client" full><${Pastilles} multi=${false} valeurs=${c.type} onChange=${v => v && set('type')(v)} options=${[['particulier', 'Particulier'], ['professionnel', 'Professionnel']]} /><//>
-    ${pro ? html`
+ ${pro ? html`
+      <${RechercheSociete} c=${c} set=${set} />
       <${Texte} label="Raison sociale *" value=${c.raison_sociale} onInput=${set('raison_sociale')} />
       <${Choix} label="Catégorie" value=${c.sous_type || 'societe'} vide=${false} onChange=${set('sous_type')} options=${Object.entries(SOUS_TYPES)} hint="Syndic ou agence : tu pourras y rattacher des clients (copropriétés, occupants)." />
       <${Texte} label="Contact / gestionnaire" value=${c.contact_nom} onInput=${set('contact_nom')} />
@@ -150,6 +174,7 @@ export function FicheClient({ id }) {
   const { c, sites, ratt, contrats, dossiers, donneur } = d;
   const pro = c.type === 'professionnel', grp = ['syndic', 'agence_immobiliere'].includes(c.sous_type);
   const modif = async () => { if (await ouvrir(FormClient, { client: c })) recharger(); };
+  const changerDevis = async (dos, v) => { try { await run(sb.from('dossiers').update({ devis_statut: v }).eq('id', dos.id)); dos.devis_statut = v; toast('Statut du devis enregistré'); recharger(); } catch (e) { erreur(e); } };
   const nouveauSite = async s => { if (await ouvrir(FormSite, { site: s, client: c })) recharger(); };
   const nouveauRatt = async () => { const r = await ouvrir(FormClient, { donneur_ordre_id: c.id }); if (r) recharger(); };
   const suppr = async () => { if (await confirmer(`Supprimer le client « ${c.nom_affiche} » ? Ses interventions disparaîtront aussi du planning.`, { danger: true, oui: 'Supprimer' })) {
@@ -177,8 +202,11 @@ export function FicheClient({ id }) {
             return html`<div style="padding:12px 0;border-top:1px solid var(--line)">
               <div class="row between"><div><${Presta} code=${dos.prestation_code} court /> <b>${dos.reference}</b>${dos.ordre_service ? html` <span class="small muted">OS ${dos.ordre_service}</span>` : ''}
                 ${dos.client_id !== c.id && html` <span class="small muted">· ${dos.client?.nom_affiche}</span>`}</div>
-                <span class="small muted">${dos.facture_abby ? 'Facture ' + dos.facture_abby : dos.devis_abby ? 'Devis ' + dos.devis_abby : ''}</span></div>
+                <span class="small muted">${[dos.devis_abby && 'Devis ' + dos.devis_abby, dos.facture_abby && 'Facture ' + dos.facture_abby, dos.montant_ht != null && fmtEuros(dos.montant_ht) + ' HT'].filter(Boolean).join(' · ')}</span></div>
               ${dos.titre && html`<div class="small" style="margin-top:4px">${dos.titre}</div>`}
+              ${dos.devis_abby && html`<div class="row small" style="gap:8px;margin-top:6px"><span class="muted">Statut du devis</span>
+                <select class=${'inp pill ' + (DEVIS_STATUTS[dos.devis_statut]?.[1] || '')} style="width:auto;min-height:30px;padding:2px 10px" aria-label="Statut du devis" onChange=${e => changerDevis(dos, e.target.value)}>
+                  ${Object.entries(DEVIS_STATUTS).map(([k, [l]]) => html`<option value=${k} selected=${(dos.devis_statut || 'en_cours') === k}>${l.replace('Devis ', '')}</option>`)}</select></div>`}
               <div class="steps" style="margin-top:6px">${ps.map(p => html`<a class=${cls('step', ['fait', 'rapport_envoye', 'facture'].includes(p.statut) ? 'done' : p.statut === 'planifie' ? 'now' : '')} href=${'#/intervention/' + p.id}>
                 <i>${p.numero}</i><div><b class="small">${p.nature || 'Passage ' + p.numero}</b><div class="small muted">${p.depart_le || p.debut_prevu ? fmtDate(p.depart_le || p.debut_prevu) : p.date_cible ? 'vers le ' + fmtDate(p.date_cible) : 'à planifier'}</div></div><${Statut} s=${p.statut} /></a>`)}</div>
             </div>`;

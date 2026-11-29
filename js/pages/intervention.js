@@ -2,8 +2,9 @@
 import { html, useState, useEffect, useRef, Icon, Presta, Statut, Chargement, Vide, useCharge, Texte, Choix, TexteListe, Champ, Pastilles, Bascule, ouvrir, Modal, erreur, toast, aller, confirmer, choisirFichier, useRefData } from '../ui.js';
 import { sb, run, moi, ref, liste, prestation, produit, estAdmin, modifier, ajouter, enregistrer, envoyerFichier, urlFichier, cheminEntreprise, lire, nomTech } from '../db.js';
 import { adresseDe, valeursTexte } from '../data.js';
-import { fmtDate, fmtTime, fmtDateTime, fmtDuree, telHref, smsHref, mapsHref, position, reduireImage, uuid, STATUTS, MOMENTS, cls, debounce, differe } from '../util.js';
+import { fmtDate, fmtTime, fmtDateTime, fmtDuree, telHref, smsHref, mapsHref, position, reduireImage, uuid, STATUTS, MOMENTS, DEVIS_STATUTS, cls, debounce, differe } from '../util.js';
 import { FenetrePlanifier } from './planning.js';
+import { FormSite } from './clients.js';
 import { ChoixNuisibles, produitsPour, nomProduit } from './nouvelle.js';
 import { Signature } from './signature.js';
 import { OngletPostes } from './postes.js';
@@ -60,6 +61,7 @@ export function Intervention({ id, q }) {
         <div class="meta" style="margin-top:10px"><${Presta} code=${dossier.prestation_code} /><${Statut} s=${p.statut} />
           ${p.debut_prevu ? html`<span class="pill">${fmtDateTime(p.debut_prevu)}</span>` : p.date_cible ? html`<span class="pill warn">vers le ${fmtDate(p.date_cible)}</span>` : ''}
           ${payeur && html`<span class="pill">Facturé à ${payeur.nom_affiche}</span>`}
+          ${dossier.devis_abby && html`<span class=${'pill ' + (DEVIS_STATUTS[dossier.devis_statut]?.[1] || '')}>${DEVIS_STATUTS[dossier.devis_statut]?.[0] || 'Devis'}</span>`}
           ${p.verrouille && html`<span class="pill">🔒 Rapport envoyé</span>`}</div></div>
       <${Chrono} p=${p} majTout=${majTout} bloque=${bloque} />
     </div>
@@ -104,6 +106,7 @@ function OngletInfos({ d, p, maj, recharger }) {
     differe('dos-' + dossier.id, () => { const c = attDos.current; attDos.current = {}; modifier('dossiers', dossier.id, c).catch(erreur); }); };
   const lieu = site || client;
   const adr = adresseDe(lieu);
+  const changerLieu = async () => { if (await ouvrir(FenetreLieu, { dossier, client })) recharger(); };
   const replanifier = async () => { if (await ouvrir(FenetrePlanifier, { p: { ...p, client: client.nom_affiche, prestation: prestation(dossier.prestation_code).nom } })) recharger(); };
   const ajouterPassage = async () => {
     try {
@@ -142,7 +145,8 @@ function OngletInfos({ d, p, maj, recharger }) {
         <div class="kv">
           <div><label>Client</label><p><a href=${'#/client/' + client.id}>${client.nom_affiche}</a></p></div>
           <div><label>Téléphone</label><p>${client.telephone || '—'}</p></div>
-          <div style="grid-column:1/-1"><label>Adresse</label><p>${site?.nom ? html`<b>${site.nom}</b><br />` : ''}${adr || '—'}</p></div>
+          <div style="grid-column:1/-1"><label>Adresse d'intervention</label><p>${site?.nom ? html`<b>${site.nom}</b><br />` : ''}${adr || '—'}</p>
+            <button class="link small" onClick=${changerLieu}>Changer l'adresse d'intervention</button></div>
           ${site?.acces && html`<div><label>Accès</label><p>${site.acces}</p></div>`}
           ${site?.contact_sur_place && html`<div><label>Contact sur place</label><p>${site.contact_sur_place} ${site.telephone_sur_place || ''}</p></div>`}
           ${payeur && html`<div><label>Facturé à</label><p><a href=${'#/client/' + payeur.id}>${payeur.nom_affiche}</a></p></div>`}
@@ -152,6 +156,8 @@ function OngletInfos({ d, p, maj, recharger }) {
         <${Texte} label="Référence dossier" value=${dos.reference} onInput=${v => majDos({ reference: v })} />
         <${Texte} label="N° ordre de service" value=${dos.ordre_service} onInput=${v => majDos({ ordre_service: v || null })} />
         <${Texte} label="N° devis Abby" value=${dos.devis_abby} onInput=${v => majDos({ devis_abby: v || null })} />
+        <${Choix} label="Statut du devis" vide=${false} value=${dos.devis_statut || 'en_cours'} onChange=${v => majDos({ devis_statut: v || 'en_cours' })} options=${Object.entries(DEVIS_STATUTS).map(([k, [l]]) => [k, l.replace('Devis ', '')])} />
+        <${Texte} label="Montant HT (€)" type="number" step="0.01" value=${dos.montant_ht} onInput=${v => majDos({ montant_ht: v === '' ? null : +String(v).replace(',', '.') })} hint="Pour info : la facture reste dans Abby" />
         <${Texte} label="N° facture Abby (ce passage)" value=${p.facture_abby} onInput=${v => maj({ facture_abby: v || null })} hint="Le passage passe en « Facturée »." />
         <${Texte} label="Objet / demande du client" full rows="2" value=${dos.titre} onInput=${v => majDos({ titre: v || null })} />
       </div></div>
@@ -177,6 +183,23 @@ function OngletInfos({ d, p, maj, recharger }) {
         ${!['annule', 'rapport_envoye', 'facture'].includes(p.statut) && html`<button class="btn sm ghost" onClick=${annulerPassage}>Annuler ce passage</button>`}
         ${estAdmin() && html`<button class="btn sm danger" onClick=${supprimerDossier}><${Icon} n="trash" />Supprimer l'intervention</button>`}</div>
     </div></div>`;
+}
+
+// Adresse d'intervention du dossier : un des lieux du client, ou une nouvelle adresse (différente du siège)
+function FenetreLieu({ dossier, client, fermer }) {
+  const [sites, setSites] = useState(null);
+  const [sel, setSel] = useState(dossier.site_id);
+  useEffect(() => { sb.from('sites').select('*').eq('client_id', client.id).is('supprime_le', null).order('principal', { ascending: false }).then(r => setSites(r.data || [])); }, []);
+  const nouveau = async () => { const s = await ouvrir(FormSite, { client }); if (s?.id) { setSites(x => [...x, s]); setSel(s.id); } };
+  const go = async () => {
+    try { await modifier('dossiers', dossier.id, { site_id: sel || null }); toast("Adresse d'intervention changée"); fermer(true); } catch (e) { erreur(e); }
+  };
+  return html`<${Modal} titre="Adresse d'intervention" onClose=${() => fermer(null)} pied=${html`<button class="btn ghost" onClick=${() => fermer(null)}>Annuler</button><button class="btn pri" onClick=${go}>Enregistrer</button>`}>
+    ${!sites ? html`<${Chargement} />` : html`<div class="stack">
+      <div class="opts">${sites.map(s => html`<label class="opt"><input type="radio" name="lieu" checked=${sel === s.id} onChange=${() => setSel(s.id)} /><span><b>${s.nom || 'Lieu'}</b> <span class="muted small">${adresseDe(s)}</span></span></label>`)}
+        ${sites.length === 0 && html`<p class="small muted">Aucun lieu enregistré : l'adresse de la fiche client est utilisée.</p>`}</div>
+      <button class="btn ghost" style="align-self:flex-start" onClick=${nouveau}><${Icon} n="plus" />Nouvelle adresse d'intervention</button>
+      <p class="small muted" style="margin:0">La nouvelle adresse est ajoutée aux lieux du client (le siège ne change pas).</p></div>`}<//>`;
 }
 
 // ---------- Constats ----------
