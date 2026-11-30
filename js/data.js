@@ -75,7 +75,6 @@ export async function creerIntervention({ client_id, site_id, prestation_code, n
     debut_prevu: debut, fin_prevue: debut ? new Date(new Date(debut).getTime() + duree * 60000).toISOString() : null,
     technicien_id: technicien_id || moi.profil?.id, produit_prevu_id: produits_prevus[0] || null, materiel_a_prevoir: materiel_a_prevoir || null,
     delai_rentree_requis: !!delai_rentree_requis, details: { ...details, ...(produits_prevus.length ? { produits_prevus } : {}) }, cree_par: moi.profil?.id,
-    arrivee_latitude: enDirect && position ? position.lat : null, arrivee_longitude: enDirect && position ? position.lng : null,
     arrivee_le: enDirect ? debut : null,
   }).select().single());
   return { dossier, passage };

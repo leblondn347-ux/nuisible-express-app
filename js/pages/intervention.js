@@ -67,7 +67,7 @@ export function Intervention({ id, q }) {
           ${payeur && html`<span class="pill">Facturé à ${payeur.nom_affiche}</span>`}
           ${(dossier.devis_abby || p.visite_devis) && html`<span class=${'pill ' + (DEVIS_STATUTS[dossier.devis_statut]?.[1] || '')}>${DEVIS_STATUTS[dossier.devis_statut]?.[0] || 'Devis'}</span>`}
           ${p.verrouille && html`<span class="pill">🔒 Rapport envoyé</span>`}</div></div>
-      <div class="stack" style="gap:8px;align-items:flex-end"><${Chrono} p=${p} majTout=${majTout} bloque=${bloque} />
+      <div class="stack" style="gap:8px;align-items:flex-end"><${DebutFin} p=${p} majTout=${majTout} bloque=${bloque} />
         ${!bloque && html`<div class="row" style="gap:8px;flex-wrap:wrap;justify-content:flex-end">
           <button class="btn sm" onClick=${async () => { if (await ouvrir(FenetreModifierRdv, { d, p })) recharger(); }}><${Icon} n="pen" />Modifier</button>
           ${['fait', 'rapport_envoye', 'facture', 'annule'].includes(p.statut) && html`<button class="btn sm ghost" onClick=${() => rouvrir(p, recharger)}>↺ Rouvrir</button>`}</div>`}</div>
@@ -147,22 +147,38 @@ function FenetreModifierRdv({ d, p, fermer }) {
   <//>`;
 }
 
-function Chrono({ p, majTout, bloque }) {
-  const [, tic] = useState(0);
-  useEffect(() => { if (p.arrivee_le && !p.depart_le) { const t = setInterval(() => tic(x => x + 1), 1000); return () => clearInterval(t); } }, [p.arrivee_le, p.depart_le]);
+// Début / fin d'intervention : on note simplement les heures (pas de compteur, pas de position GPS), modifiables à tout moment
+function DebutFin({ p, majTout, bloque }) {
   if (bloque || p.historique) return null;
-  const arrivee = async () => {
-    const pos = await position(6000);
-    await majTout({ arrivee_le: new Date().toISOString(), arrivee_latitude: pos?.lat ?? null, arrivee_longitude: pos?.lng ?? null }).catch(erreur);
-    toast(pos ? 'Arrivée enregistrée avec ta position' : 'Arrivée enregistrée');
+  const debut = () => majTout({ arrivee_le: new Date().toISOString() }).then(() => toast("Début d'intervention noté")).catch(erreur);
+  const fin = () => majTout({ depart_le: new Date().toISOString() }).then(() => toast("Fin d'intervention notée")).catch(erreur);
+  const modif = async () => { const ch = await ouvrir(FenetreHoraires, { p }); if (ch) await majTout(ch).then(() => toast('✓ Horaires modifiés')).catch(erreur); };
+  const lien = html`<button type="button" class="dflien" onClick=${modif}>modifier</button>`;
+  if (!p.arrivee_le) return html`<div class="debfin"><button class="go" onClick=${debut}><${Icon} n="play" /> Début d'intervention</button>
+    ${p.debut_prevu && html`<div class="row" style="gap:8px"><span class="small muted">Prévu à ${fmtTime(p.debut_prevu)}</span>${lien}</div>`}</div>`;
+  if (!p.depart_le) return html`<div class="debfin"><div class="ligne"><span class="pt" style="background:var(--ok)"></span><span>Commencée à <b>${fmtTime(p.arrivee_le)}</b></span>${lien}</div>
+    <button class="go" onClick=${fin}><${Icon} n="check" /> Fin d'intervention</button></div>`;
+  const min = Math.max(0, Math.round((new Date(p.depart_le) - new Date(p.arrivee_le)) / 60000));
+  return html`<div class="debfin"><div class="ligne"><span class="pt" style="background:var(--muted)"></span><span><b>${fmtTime(p.arrivee_le)} – ${fmtTime(p.depart_le)}</b> · ${fmtDuree(min)}</span>${lien}</div></div>`;
+}
+
+function FenetreHoraires({ p, fermer }) {
+  const jour = dayKey(p.arrivee_le || p.debut_prevu || new Date());
+  const [f, setF] = useState({ debut: p.arrivee_le ? timeKey(p.arrivee_le) : '', fin: p.depart_le ? timeKey(p.depart_le) : '' });
+  const [msg, setMsg] = useState('');
+  const set = k => v => { setMsg(''); setF(x => ({ ...x, [k]: v })); };
+  const go = () => {
+    if (!f.debut && f.fin) return setMsg("Indique aussi l'heure de début.");
+    const deb = f.debut ? isoFrom(jour, f.debut) : null;
+    let fin = f.fin ? isoFrom(jour, f.fin) : null;
+    if (deb && fin && new Date(fin) < new Date(deb)) fin = new Date(new Date(fin).getTime() + 86400000).toISOString(); // fin après minuit
+    fermer({ arrivee_le: deb, depart_le: fin });
   };
-  const depart = () => majTout({ depart_le: new Date().toISOString() }).catch(erreur);
-  if (!p.arrivee_le) return html`<div class="chrono"><b>00:00</b><button onClick=${arrivee}><${Icon} n="play" /> Je suis arrivé</button></div>`;
-  const fin = p.depart_le ? new Date(p.depart_le) : new Date();
-  const s = Math.max(0, Math.floor((fin - new Date(p.arrivee_le)) / 1000));
-  const t = `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}${p.depart_le ? '' : ':' + String(s % 60).padStart(2, '0')}`;
-  return html`<div class="chrono"><b>${t}</b>${p.depart_le ? html`<span class="small" style="padding-right:14px">${fmtTime(p.arrivee_le)} → ${fmtTime(p.depart_le)}</span>`
-    : html`<button onClick=${depart}><${Icon} n="stop" /> Départ</button>`}</div>`;
+  return html`<${Modal} titre="Horaires de l'intervention" onClose=${() => fermer(null)} pied=${html`<button class="btn ghost" onClick=${() => fermer(null)}>Annuler</button><button class="btn pri" onClick=${go}>Enregistrer</button>`}>
+    <p class="small muted" style="margin-top:0">Intervention du ${fmtDate(jour)}. Laisse une case vide si l'heure n'est pas encore connue.</p>
+    <div class="form"><${Texte} label="Début" type="time" value=${f.debut} onInput=${set('debut')} /><${Texte} label="Fin" type="time" value=${f.fin} onInput=${set('fin')} /></div>
+    ${msg && html`<p class="small" style="color:var(--bad)">${msg}</p>`}
+  <//>`;
 }
 
 // ---------- Infos ----------
