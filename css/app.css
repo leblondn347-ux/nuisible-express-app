@@ -172,9 +172,13 @@ select.inp{appearance:auto}
 /* Intervention */
 .ihead{display:flex;flex-wrap:wrap;gap:14px 24px;justify-content:space-between;align-items:flex-start}
 .meta{display:flex;flex-wrap:wrap;gap:8px}
-.chrono{display:flex;align-items:center;gap:12px;background:var(--ink);color:var(--bg);border-radius:var(--r-pill);padding:6px 6px 6px 18px}
-.chrono b{font-family:var(--f-head);font-weight:800;font-size:1.3rem;font-variant-numeric:tabular-nums;min-width:5.2ch}
-.chrono button{border:0;border-radius:var(--r-pill);background:var(--orange);color:var(--on-orange);padding:9px 16px;font-weight:600;min-height:40px}
+.debfin{background:var(--card);border:1px solid var(--line);border-radius:var(--r-card);padding:12px 14px;display:flex;flex-direction:column;gap:10px;min-width:260px}
+.debfin .ligne{display:flex;align-items:center;gap:10px;color:var(--ink2)}
+.debfin .ligne b{color:var(--ink)}
+.debfin .pt{width:10px;height:10px;border-radius:50%;flex:none}
+.debfin .go{border:0;border-radius:var(--r-pill);background:var(--orange);color:var(--on-orange);padding:10px 18px;font-weight:600;min-height:44px;display:flex;align-items:center;justify-content:center;gap:8px}
+.debfin .go svg{width:18px;height:18px}
+.dflien{margin-left:auto;background:none;border:0;padding:4px 0;color:var(--orange-deep);text-decoration:underline;font-size:.85rem}
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none;position:sticky;top:0;background:var(--bg);z-index:5}
 .tabs button{border:0;background:none;padding:12px 14px;font-weight:600;color:var(--muted);border-bottom:3px solid transparent;white-space:nowrap}
 .tabs button.on{color:var(--ink);border-bottom-color:var(--orange)}
@@ -345,7 +349,7 @@ select.inp{appearance:auto}
   .bnav .plus{align-self:start}
   .bnav .plus span{width:54px;height:54px;border-radius:50%;background:var(--orange);color:var(--on-orange);display:grid;place-items:center;margin-top:-28px;box-shadow:0 6px 16px color-mix(in srgb,var(--orange) 45%,transparent)}
   .toast{bottom:96px}
-  .chrono{padding-left:14px}
+  .debfin{min-width:0;align-self:stretch}
   .ihead>*{width:100%}
   .modal-bg{align-items:flex-end;padding:0}
   .modal{max-height:94vh;border-radius:22px 22px 0 0}
