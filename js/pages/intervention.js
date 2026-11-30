@@ -67,9 +67,9 @@ export function Intervention({ id, q }) {
           ${payeur && html`<span class="pill">Facturé à ${payeur.nom_affiche}</span>`}
           ${(dossier.devis_abby || p.visite_devis) && html`<span class=${'pill ' + (DEVIS_STATUTS[dossier.devis_statut]?.[1] || '')}>${DEVIS_STATUTS[dossier.devis_statut]?.[0] || 'Devis'}</span>`}
           ${p.verrouille && html`<span class="pill">🔒 Rapport envoyé</span>`}</div></div>
-      <div class="stack" style="gap:8px;align-items:flex-end"><${DebutFin} p=${p} majTout=${majTout} bloque=${bloque} />
+      <div class="stack" style="gap:8px;align-items:flex-end"><${DebutFin} d=${d} p=${p} majTout=${majTout} bloque=${bloque} recharger=${recharger} />
         ${!bloque && html`<div class="row" style="gap:8px;flex-wrap:wrap;justify-content:flex-end">
-          <button class="btn sm" onClick=${async () => { if (await ouvrir(FenetreModifierRdv, { d, p })) recharger(); }}><${Icon} n="pen" />Modifier</button>
+          <button class="btn sm" onClick=${async () => { if (await ouvrir(FenetreModifierRdv, { d, p })) recharger(); }}><${Icon} n="pen" />Modifier le RDV</button>
           ${['fait', 'rapport_envoye', 'facture', 'annule'].includes(p.statut) && html`<button class="btn sm ghost" onClick=${() => rouvrir(p, recharger)}>↺ Rouvrir</button>`}</div>`}</div>
     </div>
     ${bloque && html`<div class="infobox">Ce rapport a été envoyé : seul l'administrateur peut le modifier.</div>`}
@@ -147,19 +147,34 @@ function FenetreModifierRdv({ d, p, fermer }) {
   <//>`;
 }
 
-// Début / fin d'intervention : on note simplement les heures (pas de compteur, pas de position GPS), modifiables à tout moment
-function DebutFin({ p, majTout, bloque }) {
+// Début / fin d'intervention : on note simplement les heures (pas de compteur, pas de position GPS).
+// Le rendez-vous prévu (date/heure) et l'intervention réelle (début/fin) sont bien séparés, et tout peut être annulé.
+function DebutFin({ d, p, majTout, bloque, recharger }) {
   if (bloque || p.historique) return null;
-  const debut = () => majTout({ arrivee_le: new Date().toISOString() }).then(() => toast("Début d'intervention noté")).catch(erreur);
+  const modifRdv = async () => { if (await ouvrir(FenetreModifierRdv, { d, p })) recharger(); };
+  const debut = async () => {
+    if (p.debut_prevu && dayKey(p.debut_prevu) !== dayKey(new Date())
+      && !await confirmer(`Cette intervention est prévue le ${fmtDate(p.debut_prevu)} à ${fmtTime(p.debut_prevu)}. La commencer maintenant quand même ?`, { titre: "Début d'intervention", oui: 'Oui, commencer' })) return;
+    await majTout({ arrivee_le: new Date().toISOString() }).then(() => toast("Début d'intervention noté")).catch(erreur);
+  };
   const fin = () => majTout({ depart_le: new Date().toISOString() }).then(() => toast("Fin d'intervention notée")).catch(erreur);
-  const modif = async () => { const ch = await ouvrir(FenetreHoraires, { p }); if (ch) await majTout(ch).then(() => toast('✓ Horaires modifiés')).catch(erreur); };
-  const lien = html`<button type="button" class="dflien" onClick=${modif}>modifier</button>`;
-  if (!p.arrivee_le) return html`<div class="debfin"><button class="go" onClick=${debut}><${Icon} n="play" /> Début d'intervention</button>
-    ${p.debut_prevu && html`<div class="row" style="gap:8px"><span class="small muted">Prévu à ${fmtTime(p.debut_prevu)}</span>${lien}</div>`}</div>`;
-  if (!p.depart_le) return html`<div class="debfin"><div class="ligne"><span class="pt" style="background:var(--ok)"></span><span>Commencée à <b>${fmtTime(p.arrivee_le)}</b></span>${lien}</div>
-    <button class="go" onClick=${fin}><${Icon} n="check" /> Fin d'intervention</button></div>`;
+  const annulerDebut = async () => {
+    if (!await confirmer("Annuler le début ? L'intervention redevient « pas commencée », comme avant d'appuyer sur Début.", { titre: 'Annuler le début', oui: 'Oui, annuler' })) return;
+    await majTout({ arrivee_le: null, depart_le: null }).then(() => toast('Début annulé')).catch(erreur);
+  };
+  const reprendre = () => majTout({ depart_le: null }).then(() => toast('Fin annulée : intervention en cours')).catch(erreur);
+  const heures = async () => { const ch = await ouvrir(FenetreHoraires, { p }); if (ch) await majTout(ch).then(() => toast('✓ Horaires modifiés')).catch(erreur); };
+  const L = (txt, fn) => html`<button type="button" class="dflien" onClick=${fn}>${txt}</button>`;
+  if (!p.arrivee_le) return html`<div class="debfin">
+    <div class="ligne"><span>${p.debut_prevu ? html`Prévue le <b>${fmtDate(p.debut_prevu)}</b> à <b>${fmtTime(p.debut_prevu)}</b>` : 'Pas encore planifiée'}</span></div>
+    <button class="go" onClick=${debut}><${Icon} n="play" /> Début d'intervention</button>
+    <div class="liens">${L(p.debut_prevu ? "Changer la date ou l'heure du rendez-vous" : 'Planifier le rendez-vous', modifRdv)}</div></div>`;
+  if (!p.depart_le) return html`<div class="debfin"><div class="ligne"><span class="pt" style="background:var(--ok)"></span><span>Commencée à <b>${fmtTime(p.arrivee_le)}</b></span></div>
+    <button class="go" onClick=${fin}><${Icon} n="check" /> Fin d'intervention</button>
+    <div class="liens">${L("Modifier l'heure", heures)}${L('Annuler le début', annulerDebut)}</div></div>`;
   const min = Math.max(0, Math.round((new Date(p.depart_le) - new Date(p.arrivee_le)) / 60000));
-  return html`<div class="debfin"><div class="ligne"><span class="pt" style="background:var(--muted)"></span><span><b>${fmtTime(p.arrivee_le)} – ${fmtTime(p.depart_le)}</b> · ${fmtDuree(min)}</span>${lien}</div></div>`;
+  return html`<div class="debfin"><div class="ligne"><span class="pt" style="background:var(--muted)"></span><span><b>${fmtTime(p.arrivee_le)} – ${fmtTime(p.depart_le)}</b> · ${fmtDuree(min)}</span></div>
+    <div class="liens">${L('Modifier les heures', heures)}${L('Annuler la fin', reprendre)}${L('Annuler le début', annulerDebut)}</div></div>`;
 }
 
 function FenetreHoraires({ p, fermer }) {
@@ -175,7 +190,7 @@ function FenetreHoraires({ p, fermer }) {
     fermer({ arrivee_le: deb, depart_le: fin });
   };
   return html`<${Modal} titre="Horaires de l'intervention" onClose=${() => fermer(null)} pied=${html`<button class="btn ghost" onClick=${() => fermer(null)}>Annuler</button><button class="btn pri" onClick=${go}>Enregistrer</button>`}>
-    <p class="small muted" style="margin-top:0">Intervention du ${fmtDate(jour)}. Laisse une case vide si l'heure n'est pas encore connue.</p>
+    <p class="small muted" style="margin-top:0">Intervention du ${fmtDate(jour)}. Ce sont les heures réelles de l'intervention. Pour changer le rendez-vous prévu, utilise « Modifier le RDV ».</p>
     <div class="form"><${Texte} label="Début" type="time" value=${f.debut} onInput=${set('debut')} /><${Texte} label="Fin" type="time" value=${f.fin} onInput=${set('fin')} /></div>
     ${msg && html`<p class="small" style="color:var(--bad)">${msg}</p>`}
   <//>`;
