@@ -3,6 +3,8 @@ import { html, useState, useEffect, Icon, Titre, Chargement, Vide, useCharge, Mo
 import { sb, run, moi, liste, estAdmin, envoyerFichier, cheminEntreprise, urlFichier, blobFichier, ajouter, modifier, lire } from '../db.js';
 import { fmtDate, fmtTaille, extOf, matches, uuid, dayKey, fileSafe, telecharger, cls } from '../util.js';
 import { googlePret, chercherDrive, telechargerDrive, envoyerDrive } from '../google.js';
+import { rapportsAEnvoyer, lireFiltreTech, filtrerTech } from '../data.js';
+import { FiltreTech } from './planning.js';
 
 const TYPES_RAPPORT = ['Rapport', 'Avis de passage', 'Fiche délai de rentrée'];
 const icone = d => { const e = extOf(d.nom) || extOf(d.chemin); return /jpe?g|png|webp|heic/.test(e) ? ['IMG', 'img'] : [e ? e.toUpperCase().slice(0, 4) : 'DOC', '']; };
@@ -118,6 +120,23 @@ const chargerTous = types => lire('docs-' + (types ? 'rapports' : 'tous'), () =>
   return run(r);
 });
 
+// Interventions terminées dont le rapport reste à envoyer (même liste que la tuile de l'accueil)
+function AEnvoyer() {
+  const [l] = useCharge(() => rapportsAEnvoyer());
+  const [qui, setQui] = useState(lireFiltreTech());
+  if (!l) return html`<${Chargement} />`;
+  const v = filtrerTech(l, qui);
+  return html`<${FiltreTech} valeur=${qui} onChange=${setQui} />
+    <div class="card" style="padding:8px 12px;margin-bottom:18px"><div class="ch"><h3>À envoyer (${v.length})</h3></div>
+    ${v.length === 0 ? html`<${Vide}>Aucun rapport en attente. 👍<//>` : html`<div class="tblwrap"><table class="tbl resp">
+      <thead><tr><th>Date</th><th>Client</th><th class="hm">Prestation</th><th></th></tr></thead><tbody>
+      ${v.map(p => html`<tr><td class="num">${fmtDate(p.debut_prevu || p.date_cible)}</td>
+        <td><b>${p.client}</b><div class="small muted">${p.reference} · passage ${p.numero}</div></td>
+        <td class="hm"><span class="dot" style=${`background:${p.couleur}`}></span> ${p.prestation}</td>
+        <td style="text-align:right"><a class="btn sm pri" href=${'#/intervention/' + p.passage_id + '?onglet=rapport'}><${Icon} n="send" />Envoyer</a></td></tr>`)}
+      </tbody></table></div>`}</div>`;
+}
+
 export function Rapports() {
   const [docs, recharger] = useCharge(() => chargerTous(TYPES_RAPPORT));
   const [qq, setQ] = useState('');
@@ -132,6 +151,8 @@ export function Rapports() {
   };
   return html`
     <${Titre} sur=${`${docs.length} document(s)`} em="PDF">Rapports<//>
+    <${AEnvoyer} />
+    <h3 style="margin:0 0 10px">Déjà envoyés</h3>
     <div class="search"><input class="inp" type="search" placeholder="Nom du client, n° de facture…" value=${qq} onInput=${e => setQ(e.target.value)} /></div>
     <div class="card" style="padding:8px 12px">${l.length === 0 ? html`<${Vide}>Aucun rapport. Ils apparaissent ici dès qu'un rapport est envoyé.<//>` : html`<div class="tblwrap"><table class="tbl resp">
       <thead><tr>${th('nom', 'Nom')}${th('date_document', 'Date')}${th('numero_facture', 'N° facture')}<th></th></tr></thead><tbody>

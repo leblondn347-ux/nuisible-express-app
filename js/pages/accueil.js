@@ -1,7 +1,7 @@
 // Écran « Aujourd'hui »
 import { html, useState, Icon, Titre, Presta, Statut, Chargement, Vide, useCharge, erreur, toast } from '../ui.js';
 import { sb, run, moi, lire, modifier } from '../db.js';
-import { passagesPeriode, materiel, valeursTexte, texteType, lendemain, aVenir, lireFiltreTech, filtrerTech } from '../data.js';
+import { passagesPeriode, materiel, valeursTexte, texteType, lendemain, aVenir, rapportsAEnvoyer, lireFiltreTech, filtrerTech } from '../data.js';
 import { FiltreTech } from './planning.js';
 import { nomTech, ref, estAdmin } from '../db.js';
 import { fmtTime, fmtDateLong, fmtDate, addDays, mailHref, smsHref, today, dayKey, JOURS } from '../util.js';
@@ -9,17 +9,17 @@ import { fmtTime, fmtDateLong, fmtDate, addDays, mailHref, smsHref, today, dayKe
 export function Accueil() {
   const [data, recharger] = useCharge(async () => {
     const d0 = new Date(); d0.setHours(0, 0, 0, 0);
-    const [jour, demain, venir] = await Promise.all([passagesPeriode(d0, addDays(d0, 1)), passagesPeriode(...lendemain()), aVenir(60)]);
+    const [jour, demain, venir, aEnvoyer] = await Promise.all([passagesPeriode(d0, addDays(d0, 1)), passagesPeriode(...lendemain()), aVenir(60), rapportsAEnvoyer().catch(() => [])]);
     const [tb, rappels] = await Promise.all([
       lire('tdb', () => run(sb.from('v_tableau_de_bord').select('*'))).catch(() => []),
       lire('rappels', () => run(sb.from('rappels').select('*').is('fait_le', null).lte('echeance', dayKey(addDays(new Date(), 7))).order('echeance').limit(30))).catch(() => []),
     ]);
-    return { jour, demain, venir, tb: tb[0] || {}, rappels };
+    return { jour, demain, venir, aEnvoyer, tb: tb[0] || {}, rappels };
   });
   const [qui, setQui] = useState(lireFiltreTech());
   if (!data) return html`<${Chargement} />`;
   const { tb, rappels } = data;
-  const jour = filtrerTech(data.jour, qui), demain = filtrerTech(data.demain, qui), venir = filtrerTech(data.venir, qui);
+  const jour = filtrerTech(data.jour, qui), demain = filtrerTech(data.demain, qui), venir = filtrerTech(data.venir, qui), aEnvoyer = filtrerTech(data.aEnvoyer, qui);
   const sem = venir.filter(p => new Date(p.debut_prevu) < addDays(new Date(), 7)).length;
   const prenom = moi.profil?.prenom || '';
   const mat = jour.flatMap(p => materiel(p).map(m => `${m} (${p.client})`));
@@ -51,7 +51,7 @@ export function Accueil() {
     <div class="stats">
       <a class="stat" href="#/planning"><b>${jour.length}</b><span>Intervention(s) aujourd'hui</span></a>
       <a class="stat" href="#/planning?vue=mois"><b>${venir.length}</b><span>À venir (${sem} cette semaine)</span></a>
-      <a class="stat" href="#/rapports"><b>${tb.rapports_non_envoyes ?? 0}</b><span>Rapport(s) à envoyer</span></a>
+      <a class="stat" href="#/rapports"><b>${aEnvoyer.length}</b><span>Rapport(s) à envoyer</span></a>
       <a class="stat" href="#/planning?vue=aplanifier"><b>${tb.passages_a_planifier ?? 0}</b><span>Passage(s) à planifier</span></a>
       <a class="stat" href="#/contrats"><b>${(tb.contrats_a_renouveler ?? 0) + (tb.bilans_j35_en_retard ?? 0)}</b><span>Contrat(s) / bilan(s) J+35 en attente</span></a>
     </div>
