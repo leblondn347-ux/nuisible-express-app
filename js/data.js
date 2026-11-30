@@ -22,6 +22,18 @@ export async function aPlanifier() {
     .is('debut_prevu', null).order('date_cible', { nullsFirst: false }).limit(200)).then(l => l.map(marquerVisite)));
 }
 
+// Rapports à envoyer : interventions terminées dont le rapport n'est pas encore parti.
+// Les passages saisis après coup (« + Passage déjà fait ») ont déjà leur ancien rapport : on ne les compte pas.
+export async function rapportsAEnvoyer() {
+  return lire('a-envoyer', async () => {
+    const pl = await run(sb.from('v_planning').select('*').eq('statut', 'fait').order('debut_prevu', { ascending: false, nullsFirst: false }).limit(500));
+    if (!pl.length) return [];
+    const anciens = await run(sb.from('passages').select('id').in('id', pl.map(p => p.passage_id)).eq('historique', true));
+    const exclus = new Set(anciens.map(a => a.id));
+    return pl.filter(p => !exclus.has(p.passage_id)).map(marquerVisite);
+  });
+}
+
 // Texte « à apporter » lisible
 export function materiel(p) {
   const a = p.apporter || {}, x = p.extra || {}, out = [];
