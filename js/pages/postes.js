@@ -187,19 +187,26 @@ function FormPlusieurs({ fermer, site, passage, debut, prec, liste_appats }) {
   const [nb, setNb] = useState(10);
   const [categorie, setCategorie] = useState(prec?.categorie || 'rongeurs');
   const [typePoste, setTypePoste] = useState(prec?.type_poste || '');
-  const [lignes, setLignes] = useState([{ produit_id: prec?.produit_habituel_id || '', quantite: '', de: debut, a: null }]);
+  const [lignes, setLignes] = useState([{ produit_id: prec?.produit_habituel_id || '', quantite: '', tous: true, sel: [] }]);
   const [att, setAtt] = useState(false);
   const n = Math.max(0, Math.min(300, Math.floor(+nb) || 0)), fin = debut + n - 1;
-  const bornes = l => [Math.max(debut, +l.de || debut), Math.min(fin, l.a == null || l.a === '' ? fin : +l.a)];
+  const nums = Array.from({ length: n }, (_, k) => debut + k);
+  // Chaque appât a ses postes cochés un par un (ou « tous »)
+  const coche = (l, num) => l.tous || l.sel.includes(num);
   const majL = (i, ch) => setLignes(ls => ls.map((l, k) => k === i ? { ...l, ...ch } : l));
-  const pourPoste = num => lignes.filter(l => l.produit_id && bornes(l)[0] <= num && num <= bornes(l)[1]);
-  const sans = n ? Array.from({ length: n }, (_, k) => debut + k).filter(num => !pourPoste(num).length).length : 0;
+  const basculer = (i, num) => setLignes(ls => ls.map((l, k) => {
+    if (k !== i) return l;
+    const sel = l.tous ? nums : l.sel;
+    return { ...l, tous: false, sel: sel.includes(num) ? sel.filter(x => x !== num) : [...sel, num] };
+  }));
+  const reste = (ls, i) => nums.filter(num => !ls.some((l, k) => k !== i && coche(l, num)));
+  const pourPoste = num => lignes.filter(l => l.produit_id && coche(l, num));
+  const sans = nums.filter(num => !pourPoste(num).length).length;
 
   const go = async () => {
     if (!n) return toast('Indique le nombre de postes', true);
     setAtt(true);
     try {
-      const nums = Array.from({ length: n }, (_, k) => debut + k);
       const pos = nums.map(num => ({ site_id: site.id, plan_id: null, numero: num, categorie, type_poste: typePoste || null, produit_habituel_id: pourPoste(num)[0]?.produit_id || null, date_pose: passage.debut_prevu?.slice(0, 10) || today() }));
       await ajouterPlusieurs('postes', pos);
       const rvs = pos.map(po => { const ls = pourPoste(po.numero); return { passage_id: passage.id, poste_id: po.id, etat: 'en_place', type_appatage: ls.length && ls.every(l => nonToxique(produit(l.produit_id))) ? 'non_toxique' : 'biocide' }; });
@@ -232,15 +239,19 @@ function FormPlusieurs({ fermer, site, passage, debut, prec, liste_appats }) {
             <input class="inp" style="width:84px" type="number" step="any" inputmode="decimal" placeholder="Qté" value=${l.quantite} onInput=${e => majL(i, { quantite: e.target.value })} aria-label="Quantité par poste" />
             <span>${pr?.unite || ''} par poste</span>
           </div>
-          <div class="row small" style="gap:6px;margin-top:6px;align-items:center">
-            <span>Postes</span>
-            <input class="inp" style="width:72px" type="number" inputmode="numeric" value=${l.de} onInput=${e => majL(i, { de: e.target.value })} aria-label="Du poste" />
-            <span>à</span>
-            <input class="inp" style="width:72px" type="number" inputmode="numeric" value=${l.a ?? fin} onInput=${e => majL(i, { a: e.target.value })} aria-label="Au poste" />
-          </div></div>`; })}
-        <button class="btn sm ghost" style="align-self:flex-start" onClick=${() => setLignes(ls => [...ls, { produit_id: '', quantite: '', de: debut, a: null }])}><${Icon} n="plus" />Autre appât</button>
+          <div class="row small" style="gap:6px;margin-top:10px;align-items:center;flex-wrap:wrap">
+            <b>Postes : ${nums.filter(num => coche(l, num)).length} coché(s)</b>
+            <span class="chips" style="margin-left:auto">
+              <button type="button" aria-pressed=${l.tous} onClick=${() => majL(i, { tous: true, sel: [] })}>Tous</button>
+              <button type="button" onClick=${() => majL(i, { tous: false, sel: [] })}>Aucun</button>
+              ${lignes.length > 1 && html`<button type="button" onClick=${() => setLignes(ls => ls.map((x, k) => k === i ? { ...x, tous: false, sel: reste(ls, i) } : x))}>Le reste</button>`}
+            </span>
+          </div>
+          <div class="numgrid">${nums.map(num => html`<button type="button" aria-pressed=${coche(l, num)} onClick=${() => basculer(i, num)} aria-label=${'Poste ' + num}>${num}</button>`)}</div>
+          </div>`; })}
+        <button class="btn sm ghost" style="align-self:flex-start" onClick=${() => setLignes(ls => [...ls, { produit_id: '', quantite: '', tous: false, sel: reste(ls, -1) }])}><${Icon} n="plus" />Autre appât</button>
       </div>
-      <div class="infobox small" style="margin-top:10px">Mêmes numéros = les deux appâts dans chaque poste. Numéros différents = partage, ex. ${debut} à ${debut + Math.max(0, Math.floor(n / 2) - 1)} un appât, ${debut + Math.floor(n / 2)} à ${fin} l'autre.${sans ? html`<br /><b>${sans} poste(s) sans appât</b> : tu pourras le choisir ensuite.` : ''}</div>
+      <div class="infobox small" style="margin-top:10px">Touche les numéros des postes qui reçoivent cet appât. Un poste coché pour deux appâts reçoit les deux.${sans ? html`<br /><b>${sans} poste(s) sans appât</b> : tu pourras le choisir ensuite.` : ''}</div>
     </div>
     <p class="small muted" style="margin:0">Ensuite, tu peux retoucher chaque poste ou le placer sur le plan (touche le numéro puis « Déplacer »).</p>
   <//>`;
