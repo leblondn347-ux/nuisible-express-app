@@ -84,9 +84,7 @@ export function OngletPostes({ d, p }) {
 
   // ----- Pose de plusieurs postes d'un coup -----
   const poserPlusieurs = async () => {
-    let debut = prochainNumero();
-    try { const m = await run(sb.from('postes').select('numero').eq('site_id', site.id).order('numero', { ascending: false }).limit(1)); if (m[0]) debut = Math.max(debut, m[0].numero + 1); } catch (e) { }
-    const r = await ouvrir(FormPlusieurs, { site, passage: p, debut, prec: postes.at(-1), liste_appats });
+    const r = await ouvrir(FormPlusieurs, { site, passage: p, debut: prochainNumero(), prec: postes.at(-1), liste_appats, liberer });
     if (!r) return;
     setPostes(l => [...l, ...r.postes]); setRel(m => ({ ...m, ...r.rel })); setFiltre('tous');
     toast(`${r.postes.length} postes ajoutés`);
@@ -94,10 +92,23 @@ export function OngletPostes({ d, p }) {
 
   // ----- Postes et plan -----
   const prochainNumero = () => Math.max(0, ...postes.map(x => x.numero)) + 1;
+  // Les postes retirés gardaient leur numéro : on le leur enlève (numéro négatif, nom « Ancien poste N »)
+  // pour pouvoir reprendre la numérotation à 1. Leur historique est conservé.
+  const liberer = async nums => {
+    const tous = await run(sb.from('postes').select('id,numero,nom,actif,supprime_le').eq('site_id', site.id));
+    const pris = new Set(tous.map(x => x.numero));
+    for (const x of tous.filter(x => nums.includes(x.numero) && (!x.actif || x.supprime_le))) {
+      let n = -x.numero; while (pris.has(n)) n -= 1000;
+      pris.add(n);
+      await run(sb.from('postes').update({ numero: n, nom: x.nom || 'Ancien poste ' + x.numero }).eq('id', x.id));
+    }
+  };
   const nouveauPoste = async (x, y) => {
     try {
       const prec = postes.at(-1);
-      const po = await ajouter('postes', { site_id: site.id, plan_id: x != null ? planId : null, numero: prochainNumero(), position_x: x ?? null, position_y: y ?? null,
+      const num = prochainNumero();
+      try { await liberer([num]); } catch (e) { }
+      const po = await ajouter('postes', { site_id: site.id, plan_id: x != null ? planId : null, numero: num, position_x: x ?? null, position_y: y ?? null,
         categorie: prec?.categorie || 'rongeurs', type_poste: prec?.type_poste || null, produit_habituel_id: prec?.produit_habituel_id || null, date_pose: today() });
       po.nom = 'Poste ' + po.numero;
       setPostes(l => [...l, po]); setSel(po.id);
@@ -183,7 +194,7 @@ export function OngletPostes({ d, p }) {
 }
 
 // Pose de plusieurs postes : nombre, numéros à la suite, un ou plusieurs appâts (tous les postes ou par plages)
-function FormPlusieurs({ fermer, site, passage, debut, prec, liste_appats }) {
+function FormPlusieurs({ fermer, site, passage, debut, prec, liste_appats, liberer }) {
   const [nb, setNb] = useState(10);
   const [categorie, setCategorie] = useState(prec?.categorie || 'rongeurs');
   const [typePoste, setTypePoste] = useState(prec?.type_poste || '');
@@ -207,6 +218,7 @@ function FormPlusieurs({ fermer, site, passage, debut, prec, liste_appats }) {
     if (!n) return toast('Indique le nombre de postes', true);
     setAtt(true);
     try {
+      await liberer(nums);
       const pos = nums.map(num => ({ site_id: site.id, plan_id: null, numero: num, categorie, type_poste: typePoste || null, produit_habituel_id: pourPoste(num)[0]?.produit_id || null, date_pose: passage.debut_prevu?.slice(0, 10) || today() }));
       await ajouterPlusieurs('postes', pos);
       const rvs = pos.map(po => { const ls = pourPoste(po.numero); return { passage_id: passage.id, poste_id: po.id, etat: 'en_place', type_appatage: ls.length && ls.every(l => nonToxique(produit(l.produit_id))) ? 'non_toxique' : 'biocide' }; });
@@ -234,7 +246,7 @@ function FormPlusieurs({ fermer, site, passage, debut, prec, liste_appats }) {
               <option value="">Choisir l'appât…</option>${liste_appats.map(x => html`<option value=${x.id} selected=${l.produit_id === x.id}>${nomProduit(x)}</option>`)}</select>
             ${lignes.length > 1 && html`<button class="iconbtn" onClick=${() => setLignes(ls => ls.filter((_, k) => k !== i))} aria-label="Retirer"><${Icon} n="x" /></button>`}
           </div>
-          ${pr && html`<div class="small muted" style="margin:4px 2px 0">${pr.numero_amm ? 'N° AMM ' + pr.numero_amm : 'Pas de n° AMM sur la fiche produit'}</div>`}
+          ${pr && html`<div class="small muted" style="margin:4px 2px 0">${pr.numero_amm ? (/^AMM/i.test(pr.numero_amm) ? '' : 'N° AMM ') + pr.numero_amm : 'Pas de n° AMM sur la fiche produit'}</div>`}
           <div class="row small" style="gap:6px;margin-top:8px;align-items:center">
             <input class="inp" style="width:84px" type="number" step="any" inputmode="decimal" placeholder="Qté" value=${l.quantite} onInput=${e => majL(i, { quantite: e.target.value })} aria-label="Quantité par poste" />
             <span>${pr?.unite || ''} par poste</span>

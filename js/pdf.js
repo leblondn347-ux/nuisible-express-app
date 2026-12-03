@@ -113,6 +113,9 @@ export async function pdfRapport(d, p) {
     ]);
     if (rel.length) histo = await run(sb.from('v_historique_postes').select('*').eq('site_id', site.id).order('date_passage', { ascending: false }).limit(2000));
   }
+  // Relevés des postes supprimés ou retirés sans rien noté : ignorés
+  const plein = r => r && (r.consommation || (r.releves_produits || []).length || (r.etat && r.etat !== 'en_place') || r.commentaire);
+  rel = rel.filter(r => postes.some(po => po.id === r.poste_id && (po.actif || plein(r))));
   const relDe = id => rel.find(r => r.poste_id === id);
   const postesRel = postes.filter(po => relDe(po.id) || po.actif);
 
@@ -153,7 +156,7 @@ export async function pdfRapport(d, p) {
       const E = Object.fromEntries(ETATS_POSTE), COUL = { TC: [240, 138, 128], PC: [224, 166, 58], NC: [108, 194, 143] };
       o.table([{ t: 'N°', w: 8 }, { t: 'Emplacement', w: 40 }, { t: 'Conso.', w: 12 }, { t: 'État', w: 16 }, { t: 'Appât (n° AMM)', w: 38 }, { t: 'Commentaire', w: 30 }],
         postesRel.filter(po => relDe(po.id)).map(po => { const r = relDe(po.id); const rps = (r.releves_produits || []).filter(x => x.produit_id || x.numero_amm);
-          return [{ t: String(po.numero), bold: true }, [po.emplacement || po.nom, CATEGORIES_POSTE[po.categorie] !== 'Rongeurs' ? CATEGORIES_POSTE[po.categorie] : ''].filter(Boolean).join(' · '),
+          return [{ t: String(Math.abs(po.numero)), bold: true }, [po.emplacement || po.nom, CATEGORIES_POSTE[po.categorie] !== 'Rongeurs' ? CATEGORIES_POSTE[po.categorie] : ''].filter(Boolean).join(' · '),
             r.consommation ? { t: r.consommation, bold: true, fill: COUL[r.consommation] } : '—', { t: E[r.etat] || '', color: ['casse', 'absent'].includes(r.etat) ? [179, 38, 30] : NOIR, bold: ['casse', 'absent'].includes(r.etat) },
             rps.length ? rps.map(rp => `${nomP(produit(rp.produit_id))}${rp.numero_amm ? ' (' + rp.numero_amm + ')' : ''}${rp.quantite ? ' · ' + rp.quantite + ' ' + (rp.unite || '') : ''}`).join('\n') : (r.type_appatage === 'non_toxique' ? 'Non toxique' : ''), r.commentaire || ''];
         }));
@@ -168,7 +171,7 @@ export async function pdfRapport(d, p) {
         ps.forEach(po => { const r = relDe(po.id), cx = x0 + po.position_x / 100 * ww, cy = o.y + po.position_y / 100 * hh;
           pdf.setFillColor(...(['casse', 'absent'].includes(r?.etat) ? [179, 38, 30] : po.categorie === 'insectes' ? [63, 155, 90] : po.categorie === 'controle' ? [59, 125, 216] : OR));
           pdf.setDrawColor(255, 255, 255); pdf.setLineWidth(0.5); pdf.circle(cx, cy, 2.6, 'FD');
-          o.txt(String(po.numero), cx, cy - 1.4, { size: 6.5, bold: true, color: [255, 255, 255], align: 'center' }); });
+          o.txt(String(Math.abs(po.numero)), cx, cy - 1.4, { size: 6.5, bold: true, color: [255, 255, 255], align: 'center' }); });
         o.y += hh + 4;
       }
       // Historique (5 derniers passages)
@@ -176,7 +179,7 @@ export async function pdfRapport(d, p) {
       if (dates.length > 1) {
         o.section('Historique des relevés');
         o.table([{ t: 'Poste', w: 30 }, ...dates.map(x => ({ t: fmtDate(x.date_passage).slice(0, 5) + '/' + fmtDate(x.date_passage).slice(8), w: 14 }))],
-          postesRel.map(po => [`${po.numero} · ${po.emplacement || ''}`.slice(0, 40), ...dates.map(x => { const h = histo.find(y => y.poste_id === po.id && y.passage_id === x.passage_id);
+          postesRel.map(po => [`${Math.abs(po.numero)} · ${po.emplacement || ''}`.slice(0, 40), ...dates.map(x => { const h = histo.find(y => y.poste_id === po.id && y.passage_id === x.passage_id);
             return h ? (h.consommation || (['casse', 'absent'].includes(h.etat) ? E[h.etat] : '—')) : ''; })]), { size: 7.5 });
       }
     }
