@@ -468,3 +468,28 @@ a.drow:hover .dn{color:var(--orange)}
 .bs-rose span.n{color:#E53935}
 .bs-repere{position:absolute;left:50%;top:-2px;width:0;height:0;border-left:7px solid transparent;border-right:7px solid transparent;border-top:12px solid var(--orange);transform:translateX(-50%);z-index:2}
 .bs-cap{font-family:var(--f-head);font-weight:900;font-size:1.6rem;line-height:1}
+/* Plans & satellite */
+.sat-cherche{position:relative;display:flex;gap:8px;padding:8px 10px;border-bottom:1px solid #2a2622}
+.sat-cherche .inp{min-height:42px;background:#1E1B18}
+.sat-props{position:absolute;left:10px;right:10px;top:100%;z-index:1001;background:#1E1B18;border:1px solid #36312B;border-radius:12px;overflow:hidden;box-shadow:0 10px 30px #000a}
+.sat-props button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid #36312B;background:none;color:#F3EEE3;padding:12px 14px}
+.sat-carte{position:absolute;inset:0;background:#222}
+.sat-carte.vise{cursor:crosshair}.sat-carte.vise .leaflet-grab,.sat-carte.vise .leaflet-interactive{cursor:crosshair}
+.sat-couches{position:absolute;left:10px;top:10px;z-index:1000;display:flex;gap:4px;background:#000b;border-radius:999px;padding:4px}
+.sat-couches button{border:0;background:none;color:#fff;border-radius:999px;padding:6px 11px;font-weight:600;font-size:.8rem}
+.sat-couches button[aria-pressed="true"]{background:#E8642C}
+.sat-lbl{background:#000000b8!important;color:#fff!important;border:0!important;box-shadow:none!important;font:800 11px Archivo,Arial,sans-serif;padding:2px 6px!important;border-radius:6px!important;white-space:nowrap}
+.sat-lbl:before{display:none}
+.sat-lbl.gros{font-size:13px;text-align:center;padding:4px 8px!important}
+.sat-pt span{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;border:2.5px solid #fff;font:800 13px Archivo,Arial,sans-serif;box-shadow:0 2px 6px #0008}
+.sat-som span{display:block;width:18px;height:18px;border-radius:50%;background:#fff;border:3px solid;box-shadow:0 1px 4px #0008}
+.sat-liste{display:flex;flex-direction:column;gap:6px}
+.sat-tot{display:flex;justify-content:space-between;align-items:center;gap:8px;border:1.5px solid #36312B;background:#1E1B18;color:#F3EEE3;border-radius:12px;padding:8px 12px;font-weight:800;font-family:var(--f-head)}
+.sat-lignes{display:flex;flex-direction:column;gap:4px;max-height:28vh;overflow:auto}
+.sat-li{display:flex;align-items:center;gap:8px;padding:2px 2px 2px 6px;font-size:.88rem}
+.st-b.petit{width:34px;height:34px}
+.sat .leaflet-control-attribution{font-size:10px;background:#000a;color:#ddd}
+.sat .leaflet-control-attribution a{color:#ddd}
+.sat .leaflet-bar a{background:#1E1B18;color:#F3EEE3;border-color:#36312B;width:36px;height:36px;line-height:36px}
+.metres{white-space:pre-line;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px 14px;font-size:.9rem}
+.sat-carte img{max-width:none!important;max-height:none!important}
