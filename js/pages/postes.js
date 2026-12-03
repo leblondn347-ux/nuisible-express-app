@@ -1,10 +1,11 @@
 // Postes d'appâtage : plan (plan d'évacuation ou vue aérienne), relevés TC / PC / NC, état, appâts
 import { html, useState, useEffect, useRef, Icon, Chargement, Vide, Modal, ouvrir, Texte, Choix, TexteListe, Champ, Pastilles, Bascule, erreur, toast, confirmer, choisirFichier } from '../ui.js';
-import { sb, run, moi, ref, liste, produit, modifier, ajouter, envoyerFichier, urlFichier, cheminEntreprise } from '../db.js';
+import { sb, run, moi, ref, liste, produit, modifier, ajouter, ajouterPlusieurs, supprimer, envoyerFichier, urlFichier, cheminEntreprise } from '../db.js';
 import { adresseDe } from '../data.js';
 import { nomProduit } from './nouvelle.js';
 import { ETATS_POSTE, CATEGORIES_POSTE, fmtDate, reduireImage, uuid, cls, today, differe } from '../util.js';
 
+const nonToxique = pr => /placebo|non toxique/i.test(pr?.nom || '');
 const appats = () => ref.produits.filter(p => p.actif && ((p.types_tp || []).includes('TP14') || /TP14|rodenticide|raticide/i.test(p.type_biocide || '') || /placebo|non toxique/i.test(p.nom)));
 
 export function OngletPostes({ d, p }) {
@@ -57,15 +58,38 @@ export function OngletPostes({ d, p }) {
       n.releves_produits = []; setRel(x => ({ ...x, [po.id]: n })); return n;
     } catch (e) { erreur(e); }
   };
-  const majAppat = async (po, ch) => {
+  // Appâts du poste (un poste peut en avoir plusieurs) : i = rang de l'appât
+  const majAppat = async (po, i, ch) => {
     const r = rel[po.id] || await majReleve(po, {});
     if (!r) return;
-    const rp = r.releves_produits?.[0];
+    r.releves_produits ||= [];
+    const rp = r.releves_produits[i];
     if (ch.produit_id !== undefined) { const pr = produit(ch.produit_id); ch.numero_amm = pr?.numero_amm || null; ch.unite = pr?.unite || rp?.unite || null; }
     try {
       if (rp) { Object.assign(rp, ch); setRel(x => ({ ...x })); differe('rp-' + rp.id, () => modifier('releves_produits', rp.id, { produit_id: rp.produit_id, numero_amm: rp.numero_amm, numero_lot: rp.numero_lot, quantite: rp.quantite, unite: rp.unite }).catch(erreur)); }
-      else { const n = await ajouter('releves_produits', { releve_id: r.id, ...ch }); r.releves_produits = [n]; setRel(x => ({ ...x })); }
+      else { const n = await ajouter('releves_produits', { releve_id: r.id, ...ch }); r.releves_produits.push(n); setRel(x => ({ ...x })); }
     } catch (e) { erreur(e); }
+  };
+  const ajoutAppat = async po => {
+    const r = rel[po.id] || await majReleve(po, {});
+    if (!r) return;
+    try { const n = await ajouter('releves_produits', { releve_id: r.id }); r.releves_produits = [...(r.releves_produits || []), n]; setRel(x => ({ ...x })); } catch (e) { erreur(e); }
+  };
+  const retirerAppat = async (po, i) => {
+    const r = rel[po.id], rp = r?.releves_produits?.[i];
+    if (!rp) return;
+    r.releves_produits = r.releves_produits.filter((_, k) => k !== i); setRel(x => ({ ...x }));
+    try { await supprimer('releves_produits', { id: rp.id }); } catch (e) { erreur(e); }
+  };
+
+  // ----- Pose de plusieurs postes d'un coup -----
+  const poserPlusieurs = async () => {
+    let debut = prochainNumero();
+    try { const m = await run(sb.from('postes').select('numero').eq('site_id', site.id).order('numero', { ascending: false }).limit(1)); if (m[0]) debut = Math.max(debut, m[0].numero + 1); } catch (e) { }
+    const r = await ouvrir(FormPlusieurs, { site, passage: p, debut, prec: postes.at(-1), liste_appats });
+    if (!r) return;
+    setPostes(l => [...l, ...r.postes]); setRel(m => ({ ...m, ...r.rel })); setFiltre('tous');
+    toast(`${r.postes.length} postes ajoutés`);
   };
 
   // ----- Postes et plan -----
@@ -132,27 +156,94 @@ export function OngletPostes({ d, p }) {
       <div class="card">
         <div class="ch"><h3>Relevés</h3><div class="row">
           <${Pastilles} multi=${false} valeurs=${filtre} onChange=${v => setFiltre(v || 'tous')} options=${[['tous', 'Tous'], ['arelever', 'À relever'], ...(plan ? [['plan', 'Ce plan']] : [])]} />
-          <button class="btn sm" onClick=${() => nouveauPoste()}><${Icon} n="plus" />Poste</button></div></div>
-        ${visibles.length === 0 ? html`<${Vide}>${postes.length ? 'Tous les postes sont relevés. 👍' : 'Aucun poste. Place-les sur le plan ou ajoute-les ici.'}<//>` : visibles.map(po => {
-          const r = rel[po.id] || {}, rp = r.releves_produits?.[0] || {};
+          <button class="btn sm" onClick=${() => nouveauPoste()}><${Icon} n="plus" />Poste</button>
+          <button class="btn sm pri" onClick=${poserPlusieurs}><${Icon} n="plus" />Plusieurs</button></div></div>
+        ${visibles.length === 0 ? html`<${Vide}>${postes.length ? 'Tous les postes sont relevés. 👍' : html`Aucun poste. Place-les sur le plan ou ajoute-les ici.<br /><button class="btn pri" style="margin-top:12px" onClick=${poserPlusieurs}><${Icon} n="plus" />Poser plusieurs postes d'un coup</button>`}<//>` : visibles.map(po => {
+          const r = rel[po.id] || {}, rps = r.releves_produits?.length ? r.releves_produits : [{}];
           return html`<div class=${cls('prow', sel === po.id && 'sel')} id=${'poste-' + po.id}>
             <button class="n" onClick=${() => setSel(po.id)} style=${po.categorie !== 'rongeurs' ? `background:${po.categorie === 'insectes' ? '#3F9B5A' : '#3B7DD8'};color:#fff` : ''}>${po.numero}</button>
             <div style="min-width:0"><div class="l">${po.emplacement || po.nom || 'Poste ' + po.numero}</div><div class="s">${[CATEGORIES_POSTE[po.categorie], po.type_poste].filter(Boolean).join(' · ')}</div></div>
             <div class="cs">${['TC', 'PC', 'NC'].map(v => html`<button data-v=${v} aria-pressed=${r.consommation === v} onClick=${() => majReleve(po, { consommation: r.consommation === v ? null : v })} title=${{ TC: 'Totalement consommé', PC: 'Partiellement consommé', NC: 'Non consommé' }[v]}>${v}</button>`)}</div>
             <div class="x"><div class="etat">${ETATS_POSTE.map(([k, l]) => html`<button class=${['casse', 'absent'].includes(k) ? 'b' : ''} aria-pressed=${(r.etat || 'en_place') === k} onClick=${() => majReleve(po, { etat: k })}>${l}</button>`)}</div></div>
-            <div class="x">
-              <select value=${rp.produit_id || ''} onChange=${e => majAppat(po, { produit_id: e.target.value || null })} aria-label="Appât" style="flex:1 1 160px">
+            ${rps.map((rp, i) => html`<div class="x">
+              <select value=${rp.produit_id || ''} onChange=${e => majAppat(po, i, { produit_id: e.target.value || null })} aria-label="Appât" style="flex:1 1 160px">
                 <option value="">Appât…</option>${liste_appats.map(x => html`<option value=${x.id} selected=${rp.produit_id === x.id}>${nomProduit(x)}</option>`)}</select>
-              <input value=${rp.numero_amm || ''} placeholder="N° AMM" onInput=${e => majAppat(po, { numero_amm: e.target.value || null })} style="width:130px" aria-label="N° AMM" />
-              <input type="number" step="any" value=${rp.quantite ?? ''} placeholder="Qté" onInput=${e => majAppat(po, { quantite: e.target.value === '' ? null : +e.target.value })} style="width:70px" aria-label="Quantité" />
-              <select value=${r.type_appatage || 'biocide'} onChange=${e => majReleve(po, { type_appatage: e.target.value })} aria-label="Type d'appâtage"><option value="biocide">Biocide</option><option value="non_toxique">Non toxique</option></select>
-            </div>
+              <input value=${rp.numero_amm || ''} placeholder="N° AMM" onInput=${e => majAppat(po, i, { numero_amm: e.target.value || null })} style="width:130px" aria-label="N° AMM" />
+              <input type="number" step="any" inputmode="decimal" value=${rp.quantite ?? ''} placeholder=${rp.unite ? 'Qté (' + rp.unite + ')' : 'Qté'} onInput=${e => majAppat(po, i, { quantite: e.target.value === '' ? null : +e.target.value })} style="width:80px" aria-label="Quantité" />
+              ${i > 0 ? html`<button class="btn sm ghost" onClick=${() => retirerAppat(po, i)} aria-label="Retirer cet appât"><${Icon} n="x" /></button>`
+                : html`<select value=${r.type_appatage || 'biocide'} onChange=${e => majReleve(po, { type_appatage: e.target.value })} aria-label="Type d'appâtage"><option value="biocide">Biocide</option><option value="non_toxique">Non toxique</option></select>`}
+              ${i === rps.length - 1 && rp.produit_id && html`<button class="link small" onClick=${() => ajoutAppat(po)}>+ Autre appât</button>`}
+            </div>`)}
             <div class="x"><input value=${r.commentaire || ''} placeholder="Commentaire (traces, accès…)" onInput=${e => { r.commentaire = e.target.value; setRel(x => ({ ...x })); differe('rc-' + po.id, () => majReleve(po, { commentaire: r.commentaire || null })); }} style="flex:1" />
               <button class="btn sm ghost" onClick=${() => histo(po)}>Historique</button><button class="btn sm ghost" onClick=${() => modifPoste(po)}><${Icon} n="pen" /></button></div>
           </div>`;
         })}
       </div>
     </div></div>`;
+}
+
+// Pose de plusieurs postes : nombre, numéros à la suite, un ou plusieurs appâts (tous les postes ou par plages)
+function FormPlusieurs({ fermer, site, passage, debut, prec, liste_appats }) {
+  const [nb, setNb] = useState(10);
+  const [categorie, setCategorie] = useState(prec?.categorie || 'rongeurs');
+  const [typePoste, setTypePoste] = useState(prec?.type_poste || '');
+  const [lignes, setLignes] = useState([{ produit_id: prec?.produit_habituel_id || '', quantite: '', de: debut, a: null }]);
+  const [att, setAtt] = useState(false);
+  const n = Math.max(0, Math.min(300, Math.floor(+nb) || 0)), fin = debut + n - 1;
+  const bornes = l => [Math.max(debut, +l.de || debut), Math.min(fin, l.a == null || l.a === '' ? fin : +l.a)];
+  const majL = (i, ch) => setLignes(ls => ls.map((l, k) => k === i ? { ...l, ...ch } : l));
+  const pourPoste = num => lignes.filter(l => l.produit_id && bornes(l)[0] <= num && num <= bornes(l)[1]);
+  const sans = n ? Array.from({ length: n }, (_, k) => debut + k).filter(num => !pourPoste(num).length).length : 0;
+
+  const go = async () => {
+    if (!n) return toast('Indique le nombre de postes', true);
+    setAtt(true);
+    try {
+      const nums = Array.from({ length: n }, (_, k) => debut + k);
+      const pos = nums.map(num => ({ site_id: site.id, plan_id: null, numero: num, categorie, type_poste: typePoste || null, produit_habituel_id: pourPoste(num)[0]?.produit_id || null, date_pose: passage.debut_prevu?.slice(0, 10) || today() }));
+      await ajouterPlusieurs('postes', pos);
+      const rvs = pos.map(po => { const ls = pourPoste(po.numero); return { passage_id: passage.id, poste_id: po.id, etat: 'en_place', type_appatage: ls.length && ls.every(l => nonToxique(produit(l.produit_id))) ? 'non_toxique' : 'biocide' }; });
+      await ajouterPlusieurs('releves_postes', rvs);
+      const rps = [];
+      rvs.forEach((rv, k) => { rv.releves_produits = pourPoste(pos[k].numero).map(l => { const pr = produit(l.produit_id); const x = { releve_id: rv.id, produit_id: pr.id, numero_amm: pr.numero_amm || null, unite: pr.unite || null, quantite: l.quantite === '' ? null : +l.quantite }; rps.push(x); return x; }); });
+      await ajouterPlusieurs('releves_produits', rps);
+      pos.forEach(po => { po.nom = 'Poste ' + po.numero; po.actif = true; });
+      fermer({ postes: pos, rel: Object.fromEntries(rvs.map(rv => [rv.poste_id, rv])) });
+    } catch (e) { erreur(e); setAtt(false); }
+  };
+  return html`<${Modal} titre="Poser plusieurs postes" onClose=${() => fermer(null)} pied=${html`<button class="btn ghost" onClick=${() => fermer(null)}>Annuler</button>
+      <button class="btn pri" disabled=${att || !n} onClick=${go}>${att ? 'Création…' : `Créer ${n} poste${n > 1 ? 's' : ''}`}</button>`}>
+    <div class="form">
+      <${Texte} label="Nombre de postes" type="number" min="1" max="300" inputmode="numeric" value=${nb} onInput=${setNb} hint=${n ? `Numérotés de ${debut} à ${fin}` : ''} />
+      <${Choix} label="Catégorie" vide=${false} value=${categorie} onChange=${setCategorie} options=${Object.entries(CATEGORIES_POSTE)} />
+      <${TexteListe} label="Type de poste (facultatif)" full value=${typePoste} onInput=${setTypePoste} options=${liste('type_poste')} placeholder="ex. boîte sécurisée" />
+    </div>
+    <div>
+      <label class="fl">Appâts</label>
+      <div class="stack" style="gap:10px">
+        ${lignes.map((l, i) => { const pr = produit(l.produit_id); return html`<div class="lot">
+          <div class="row" style="gap:6px;flex-wrap:nowrap">
+            <select class="inp" style="flex:1;min-width:0" value=${l.produit_id} onChange=${e => majL(i, { produit_id: e.target.value })} aria-label="Appât">
+              <option value="">Choisir l'appât…</option>${liste_appats.map(x => html`<option value=${x.id} selected=${l.produit_id === x.id}>${nomProduit(x)}</option>`)}</select>
+            ${lignes.length > 1 && html`<button class="iconbtn" onClick=${() => setLignes(ls => ls.filter((_, k) => k !== i))} aria-label="Retirer"><${Icon} n="x" /></button>`}
+          </div>
+          ${pr && html`<div class="small muted" style="margin:4px 2px 0">${pr.numero_amm ? 'N° AMM ' + pr.numero_amm : 'Pas de n° AMM sur la fiche produit'}</div>`}
+          <div class="row small" style="gap:6px;margin-top:8px;align-items:center">
+            <input class="inp" style="width:84px" type="number" step="any" inputmode="decimal" placeholder="Qté" value=${l.quantite} onInput=${e => majL(i, { quantite: e.target.value })} aria-label="Quantité par poste" />
+            <span>${pr?.unite || ''} par poste</span>
+          </div>
+          <div class="row small" style="gap:6px;margin-top:6px;align-items:center">
+            <span>Postes</span>
+            <input class="inp" style="width:72px" type="number" inputmode="numeric" value=${l.de} onInput=${e => majL(i, { de: e.target.value })} aria-label="Du poste" />
+            <span>à</span>
+            <input class="inp" style="width:72px" type="number" inputmode="numeric" value=${l.a ?? fin} onInput=${e => majL(i, { a: e.target.value })} aria-label="Au poste" />
+          </div></div>`; })}
+        <button class="btn sm ghost" style="align-self:flex-start" onClick=${() => setLignes(ls => [...ls, { produit_id: '', quantite: '', de: debut, a: null }])}><${Icon} n="plus" />Autre appât</button>
+      </div>
+      <div class="infobox small" style="margin-top:10px">Mêmes numéros = les deux appâts dans chaque poste. Numéros différents = partage, ex. ${debut} à ${debut + Math.max(0, Math.floor(n / 2) - 1)} un appât, ${debut + Math.floor(n / 2)} à ${fin} l'autre.${sans ? html`<br /><b>${sans} poste(s) sans appât</b> : tu pourras le choisir ensuite.` : ''}</div>
+    </div>
+    <p class="small muted" style="margin:0">Ensuite, tu peux retoucher chaque poste ou le placer sur le plan (touche le numéro puis « Déplacer »).</p>
+  <//>`;
 }
 
 function FormPlan({ fermer, site, ordre, plan }) {

@@ -152,10 +152,10 @@ export async function pdfRapport(d, p) {
       o.para(`${rel.length} poste(s) relevé(s) : ${c('TC')} totalement consommé(s) (TC), ${c('PC')} partiellement (PC), ${c('NC')} non consommé(s) (NC)${ce('casse') ? `, ${ce('casse')} cassé(s)` : ''}${ce('absent') ? `, ${ce('absent')} absent(s)` : ''}.`);
       const E = Object.fromEntries(ETATS_POSTE), COUL = { TC: [240, 138, 128], PC: [224, 166, 58], NC: [108, 194, 143] };
       o.table([{ t: 'N°', w: 8 }, { t: 'Emplacement', w: 40 }, { t: 'Conso.', w: 12 }, { t: 'État', w: 16 }, { t: 'Appât (n° AMM)', w: 38 }, { t: 'Commentaire', w: 30 }],
-        postesRel.filter(po => relDe(po.id)).map(po => { const r = relDe(po.id); const rp = r.releves_produits?.[0];
+        postesRel.filter(po => relDe(po.id)).map(po => { const r = relDe(po.id); const rps = (r.releves_produits || []).filter(x => x.produit_id || x.numero_amm);
           return [{ t: String(po.numero), bold: true }, [po.emplacement || po.nom, CATEGORIES_POSTE[po.categorie] !== 'Rongeurs' ? CATEGORIES_POSTE[po.categorie] : ''].filter(Boolean).join(' · '),
             r.consommation ? { t: r.consommation, bold: true, fill: COUL[r.consommation] } : '—', { t: E[r.etat] || '', color: ['casse', 'absent'].includes(r.etat) ? [179, 38, 30] : NOIR, bold: ['casse', 'absent'].includes(r.etat) },
-            rp ? `${nomP(produit(rp.produit_id))}${rp.numero_amm ? ' (' + rp.numero_amm + ')' : ''}${rp.quantite ? ' · ' + rp.quantite + ' ' + (rp.unite || '') : ''}` : (r.type_appatage === 'non_toxique' ? 'Non toxique' : ''), r.commentaire || ''];
+            rps.length ? rps.map(rp => `${nomP(produit(rp.produit_id))}${rp.numero_amm ? ' (' + rp.numero_amm + ')' : ''}${rp.quantite ? ' · ' + rp.quantite + ' ' + (rp.unite || '') : ''}`).join('\n') : (r.type_appatage === 'non_toxique' ? 'Non toxique' : ''), r.commentaire || ''];
         }));
       // Plans avec les postes
       for (const pl of plans) {

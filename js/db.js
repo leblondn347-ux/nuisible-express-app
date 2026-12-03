@@ -144,6 +144,8 @@ window.addEventListener('online', vider);
 setInterval(vider, 30000);
 
 export const ajouter = (table, row) => { row.id ||= uuid(); return ecrire({ type: 'insert', table, row }).then(() => row); };
+// Plusieurs lignes en un seul envoi (ex. pose de 35 postes d'un coup)
+export const ajouterPlusieurs = (table, rows) => { rows.forEach(r => { r.id ||= uuid(); }); return rows.length ? ecrire({ type: 'insert', table, row: rows }).then(() => rows) : Promise.resolve(rows); };
 export const enregistrer = (table, row, onConflict) => { row.id ||= uuid(); return ecrire({ type: 'upsert', table, row, onConflict }).then(() => row); };
 export const modifier = (table, id, row) => ecrire({ type: 'update', table, id, row });
 export const supprimer = (table, match) => ecrire({ type: 'delete', table, match });
