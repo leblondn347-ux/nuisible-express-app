@@ -1,8 +1,9 @@
 // Rapport : PDF, choix des destinataires, envoi (Outlook via le partage du téléphone, ou e-mail sur l'ordinateur)
 import { html, useState, useEffect, Icon, Chargement, Vide, Champ, erreur, toast, confirmer } from '../ui.js';
-import { sb, run, moi, prestation, ajouter, envoyerFichier, cheminEntreprise, urlFichier, modifier, estAdmin } from '../db.js';
+import { sb, run, moi, prestation, ajouter, envoyerFichier, cheminEntreprise, urlFichier, blobFichier, modifier, estAdmin } from '../db.js';
+import { ListeDocuments, TYPES_RAPPORT } from './documents.js';
 import { valeursTexte, adresseDe, texteType } from '../data.js';
-import { fmtDate, fmtDateTime, telecharger, fileSafe, mailHref, dayKey, uuid, cls } from '../util.js';
+import { fmtDate, fmtDateTime, telecharger, fileSafe, mailHref, dayKey, uuid, cls, extOf } from '../util.js';
 import { pdfRapport, pdfDelai } from '../pdf.js';
 
 export const nomRapport = (d, p) => [d.client.nom_affiche, dayKey(p.depart_le || p.arrivee_le || p.debut_prevu || new Date()), p.facture_abby || d.dossier.facture_abby].filter(Boolean).join(' – ');
@@ -13,10 +14,14 @@ export function OngletRapport({ d, p, majTout, recharger }) {
   const [dest, setDest] = useState(() => adresses.filter(a => payeur ? [payeur.email, ...(payeur.emails_copie || [])].includes(a) || a === client.email : true));
   const [autre, setAutre] = useState('');
   const [att, setAtt] = useState(null);
-  const [docs, setDocs] = useState(null);
+  const [docs, setDocs] = useState([]);
+  const [version, setVersion] = useState(0);
+  const [exclus, setExclus] = useState([]);
   const [envoye, setEnvoye] = useState(null);
-  const chargerDocs = () => sb.from('documents').select('*').eq('passage_id', p.id).is('supprime_le', null).order('cree_le', { ascending: false }).then(r => setDocs(r.data || []));
-  useEffect(() => { chargerDocs(); }, []);
+  const chargerDocs = () => setVersion(v => v + 1);
+  // Fichiers ajoutés au passage (devis, plan, FDS…) : joints au mail avec le rapport, sauf s'ils sont décochés
+  const joints = docs.filter(x => !TYPES_RAPPORT.includes(x.type_document));
+  const aJoindre = joints.filter(x => !exclus.includes(x.id));
   const fini = ['fait', 'rapport_envoye', 'facture', 'a_repasser'].includes(p.statut);
   const nom = nomRapport(d, p);
   const avis = p.client_absent;
@@ -55,14 +60,16 @@ export function OngletRapport({ d, p, majTout, recharger }) {
       const v = valeursTexte({ client: client.nom_affiche, debut_prevu: p.arrivee_le || p.debut_prevu, adresse: adresseDe(d.site || client), reference: dossier.reference, prestation: prestation(dossier.prestation_code).nom,
         prochain_passage: suivant?.debut_prevu ? `Prochain passage prévu le ${fmtDateTime(suivant.debut_prevu)}.` : suivant?.date_cible ? `Prochain passage prévu vers le ${fmtDate(suivant.date_cible)}.` : '' });
       const t = avis ? texteType('email_avis_passage', v) : texteType('email_rapport', v);
-      const files = fichiers.map(f => new File([f.blob], f.nom, { type: 'application/pdf' }));
+      const extra = [];
+      for (const doc of aJoindre) { let b; try { b = await blobFichier('documents', doc.chemin); } catch (e) { toast(`« ${doc.nom} » n'a pas pu être joint`, true); continue; } extra.push({ blob: b, nom: doc.nom.includes('.') ? doc.nom : doc.nom + '.' + extOf(doc.chemin), mime: doc.type_mime || b.type || 'application/octet-stream' }); }
+      const files = [...fichiers.map(f => new File([f.blob], f.nom, { type: 'application/pdf' })), ...extra.map(f => new File([f.blob], f.nom, { type: f.mime }))];
       let mode = 'mail';
       if (navigator.canShare && navigator.canShare({ files }) && /Android|iPhone|iPad/i.test(navigator.userAgent)) {
         try { await navigator.clipboard?.writeText(a.join(', ')); } catch (e) { }
         try { await navigator.share({ files, title: t.objet, text: t.contenu }); mode = 'partage'; }
         catch (e) { if (e.name === 'AbortError') { setAtt(null); chargerDocs(); return; } mode = 'mail'; }
       }
-      if (mode === 'mail') { fichiers.forEach(f => telecharger(f.blob, f.nom)); setTimeout(() => { location.href = mailHref(a, t.objet, t.contenu); }, 600); }
+      if (mode === 'mail') { [...fichiers, ...extra].forEach(f => telecharger(f.blob, f.nom)); setTimeout(() => { location.href = mailHref(a, t.objet, t.contenu); }, 600); }
       setEnvoye({ mode, a, ids, t });
       chargerDocs();
     } catch (e) { erreur(e); }
@@ -87,6 +94,9 @@ export function OngletRapport({ d, p, majTout, recharger }) {
             ${adresses.map(a => html`<label class="check" style="padding:10px 12px"><input type="checkbox" checked=${dest.includes(a)} onChange=${() => setDest(dest.includes(a) ? dest.filter(x => x !== a) : [...dest, a])} />
               <div><b>${a}</b><div class="small muted">${a === client.email || (client.emails_copie || []).includes(a) ? client.nom_affiche : payeur?.nom_affiche}</div></div></label>`)}</div>`}
           <input class="inp" style="margin-top:8px" type="email" placeholder="Autre adresse (facultatif)" value=${autre} onInput=${e => setAutre(e.target.value)} /><//>
+        ${joints.length > 0 && html`<${Champ} label="Joindre aussi">
+          <div class="stack" style="gap:6px">${joints.map(x => html`<label class="check" style="padding:8px 12px"><input type="checkbox" checked=${!exclus.includes(x.id)} onChange=${() => setExclus(exclus.includes(x.id) ? exclus.filter(y => y !== x.id) : [...exclus, x.id])} />
+            <div><b>${x.nom}</b><div class="small muted">${x.type_document || ''}</div></div></label>`)}</div><//>`}
         <div class="row">
           <button class="btn ghost" disabled=${!!att} onClick=${apercu}><${Icon} n="eye" />${att === 'apercu' ? 'Préparation…' : 'Aperçu PDF'}</button>
           <button class="btn pri" disabled=${!!att} onClick=${envoyer}><${Icon} n="send" />${att === 'envoi' ? 'Préparation…' : p.statut === 'rapport_envoye' ? 'Renvoyer' : 'Envoyer'}</button></div>
@@ -96,8 +106,7 @@ export function OngletRapport({ d, p, majTout, recharger }) {
       </div>
     </div>
     <div class="card"><div class="ch"><h3>Documents de ce passage</h3></div>
-      ${!docs ? html`<${Chargement} />` : docs.length === 0 ? html`<${Vide}>Aucun PDF enregistré pour l'instant.<//>` : docs.map(doc => html`<div class="drow"><div class="dic">PDF</div>
-        <div><span class="dn">${doc.nom}</span><span class="small muted">${fmtDate(doc.date_document)}${doc.numero_facture ? ' · ' + doc.numero_facture : ''}</span></div>
-        <div class="dacts"><button class="btn sm ghost" onClick=${() => ouvrirDoc(doc)}>Ouvrir</button></div></div>`)}
+      <p class="small muted" style="margin-top:0">Ajoute ici un PDF ou une photo (devis, plan, fiche produit…). Il sera joint au mail avec le rapport.</p>
+      <${ListeDocuments} key=${version} filtre=${{ passage_id: p.id }} rattachement=${{ client_id: client.id, dossier_id: dossier.id, passage_id: p.id, site_id: dossier.site_id || null }} typeDefaut="Autre" date=${(p.depart_le || p.debut_prevu || '').slice(0, 10) || null} onDocs=${setDocs} />
     </div></div>`;
 }

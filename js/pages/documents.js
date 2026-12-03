@@ -6,7 +6,7 @@ import { googlePret, chercherDrive, telechargerDrive, envoyerDrive } from '../go
 import { rapportsAEnvoyer, lireFiltreTech, filtrerTech } from '../data.js';
 import { FiltreTech } from './planning.js';
 
-const TYPES_RAPPORT = ['Rapport', 'Avis de passage', 'Fiche délai de rentrée'];
+export const TYPES_RAPPORT = ['Rapport', 'Avis de passage', 'Fiche délai de rentrée'];
 const icone = d => { const e = extOf(d.nom) || extOf(d.chemin); return /jpe?g|png|webp|heic/.test(e) ? ['IMG', 'img'] : [e ? e.toUpperCase().slice(0, 4) : 'DOC', '']; };
 
 export async function ouvrirDoc(d) { const u = await urlFichier('documents', d.chemin); if (u) window.open(u, '_blank'); else toast("Impossible d'ouvrir le fichier.", true); }
@@ -53,6 +53,28 @@ function ChoixDrive({ fermer }) {
 }
 export const choisirDansDrive = () => ouvrir(ChoixDrive, {});
 
+// Choisir des documents déjà enregistrés dans l'appli (Documents, dossiers FDS…)
+function ChoixAppli({ fermer, exclure = [] }) {
+  const [qq, setQ] = useState('');
+  const [sel, setSel] = useState([]);
+  const [docs, setDocs] = useState(null);
+  const [dossiers, setDossiers] = useState([]);
+  useEffect(() => { Promise.all([chargerTous(null), chargerDossiers().catch(() => [])]).then(([d, ds]) => { setDocs(d); setDossiers(ds); }).catch(erreur); }, []);
+  const nomDos = id => dossiers.find(x => x.id === id)?.nom;
+  const vus = new Set(exclure);
+  const l = (docs || []).filter(d => !vus.has(d.chemin) && (!qq || matches(qq, d.nom, d.type_document, d.client?.nom_affiche, nomDos(d.rangement_id)))).slice(0, 200);
+  return html`<${Modal} titre="Choisir dans l'appli" onClose=${() => fermer([])} large pied=${html`<button class="btn ghost" onClick=${() => fermer([])}>Annuler</button><button class="btn pri" disabled=${!sel.length} onClick=${() => fermer((docs || []).filter(d => sel.includes(d.id)))}>Joindre ${sel.length} document(s)</button>`}>
+    <div class="stack" style="gap:10px">
+      <input class="inp" type="search" placeholder="Rechercher (nom, FDS, client…)" value=${qq} onInput=${e => setQ(e.target.value)} />
+      ${!docs ? html`<${Chargement} />` : l.length === 0 ? html`<${Vide}>Aucun document trouvé.<//>` : html`<div style="max-height:55vh;overflow:auto">${l.map(d => html`<label class="check" style="margin-bottom:6px"><input type="checkbox" checked=${sel.includes(d.id)} onChange=${() => setSel(sel.includes(d.id) ? sel.filter(x => x !== d.id) : [...sel, d.id])} />
+        <div style="min-width:0"><b>${d.nom}</b><div class="small muted">${[nomDos(d.rangement_id) && '📁 ' + nomDos(d.rangement_id), d.type_document, d.client?.nom_affiche, fmtDate(d.date_document)].filter(Boolean).join(' · ')}</div></div></label>`)}</div>`}
+    </div><//>`;
+}
+// Rattache des documents existants (même fichier, nouvelle fiche liée au passage / client)
+export async function joindreExistants(liste, ratt = {}) {
+  for (const d of liste) await ajouter('documents', { type_document: d.type_document || 'Autre', nom: d.nom, chemin: d.chemin, type_mime: d.type_mime, taille_octets: d.taille_octets, date_document: d.date_document || dayKey(new Date()), cree_par: moi.profil?.id, ...ratt });
+}
+
 async function renommer(d) {
   const n = await demander('Nouveau nom du document', { titre: 'Renommer', valeur: d.nom });
   if (!n || n === d.nom) return false;
@@ -75,7 +97,7 @@ function LigneDoc({ d, maj, client, dossier, deplacer, sel, onSel }) {
 }
 
 // Bloc documents d'une fiche (client…)
-export function ListeDocuments({ filtre, rattachement, typeDefaut = 'Autre', date = null }) {
+export function ListeDocuments({ filtre, rattachement, typeDefaut = 'Autre', date = null, onDocs }) {
   const [docs, recharger] = useCharge(() => {
     let r = sb.from('documents').select('*').is('supprime_le', null).order('date_document', { ascending: false }).order('cree_le', { ascending: false });
     Object.entries(filtre).forEach(([k, v]) => (r = r.eq(k, v)));
@@ -83,10 +105,17 @@ export function ListeDocuments({ filtre, rattachement, typeDefaut = 'Autre', dat
   }, [JSON.stringify(filtre)]);
   const [type, setType] = useState(typeDefaut);
   const [att, setAtt] = useState(false);
+  useEffect(() => { if (docs) onDocs?.(docs); }, [docs]);
   const ajout = async () => {
     const f = await choisirFichier({ multiple: true }); if (!f.length) return;
     setAtt(true);
     try { await ajouterDocuments(f, rattachement, type, date); toast(`${f.length} document(s) ajouté(s)`); recharger(); } catch (e) { erreur(e); }
+    setAtt(false);
+  };
+  const ajoutAppli = async () => {
+    const f = await ouvrir(ChoixAppli, { exclure: (docs || []).map(d => d.chemin) }); if (!f?.length) return;
+    setAtt(true);
+    try { await joindreExistants(f, rattachement); toast(`${f.length} document(s) joint(s)`); recharger(); } catch (e) { erreur(e); }
     setAtt(false);
   };
   const ajoutDrive = async () => {
@@ -108,7 +137,8 @@ export function ListeDocuments({ filtre, rattachement, typeDefaut = 'Autre', dat
   };
   return html`<div class="stack" style="gap:10px">
     <div class="row"><select class="inp" style="max-width:220px" value=${type} onChange=${e => setType(e.target.value)} aria-label="Type de document">${[...new Set([...(liste('type_document').length ? liste('type_document') : ['Autre']), type])].map(t => html`<option selected=${t === type}>${t}</option>`)}</select>
-      <button class="btn sm" disabled=${att} onClick=${ajout}><${Icon} n="up" />${att ? 'Envoi…' : 'Ajouter des fichiers'}</button>
+      <button class="btn sm" disabled=${att} onClick=${ajout}><${Icon} n="up" />${att ? 'Envoi…' : 'Depuis le téléphone / l’ordi'}</button>
+      <button class="btn sm ghost" disabled=${att} onClick=${ajoutAppli}><${Icon} n="clip" />Depuis l'appli</button>
       ${googlePret() && html`<button class="btn sm ghost" disabled=${att} onClick=${ajoutDrive}><${Icon} n="up" />Depuis Google Drive</button>`}
       ${docs?.length > 1 && html`<button class="btn sm ghost" disabled=${att} onClick=${zip}><${Icon} n="dl" />Tout télécharger (.zip)</button>`}</div>
     ${!docs ? html`<${Chargement} />` : docs.length === 0 ? html`<${Vide}>Aucun document.<//>` : html`<div class="doclist">${docs.map(d => html`<${LigneDoc} d=${d} maj=${recharger} />`)}</div>`}
