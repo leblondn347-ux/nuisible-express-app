@@ -12,6 +12,7 @@ import { OngletDelai } from './delai.js';
 import { OngletRapport } from './rapport.js';
 import { ListeDocuments, ajouterDocuments } from './documents.js';
 import { PhotoProduit } from './produits.js';
+import { retoucherFichier } from '../studio.js';
 import { ChoixDuree } from '../ui.js';
 import { matches, isoFrom, dayKey, timeKey } from '../util.js';
 
@@ -504,6 +505,22 @@ function OngletPhotos({ d, p, recharger }) {
     }
     toast(fichiers.length > 1 ? `${fichiers.length} photos ajoutées` : 'Photo ajoutée');
   };
+  // Studio : croix numérotées, flèches, texte, recadrage… (l'original est gardé pour pouvoir retoucher encore)
+  const [annot, setAnnot] = useState(false);
+  const annoter = async ph => {
+    try {
+      const r = await retoucherFichier({ bucket: 'photos', chemin: ph.chemin, retouche: ph.retouche, titre: ph.legende || 'Photo' });
+      if (!r) return;
+      setAnnot(true);
+      const chemin = cheminEntreprise('passages', p.id, ph.id + '-annotee-' + Date.now() + '.jpg');
+      await envoyerFichier('photos', chemin, r.blob, 'image/jpeg');
+      await modifier('photos', ph.id, { chemin, retouche: r.retouche });
+      Object.assign(ph, { chemin, retouche: r.retouche });
+      setUrls(x => ({ ...x, [ph.id]: URL.createObjectURL(r.blob) })); setPhotos(x => [...x]);
+      toast('Photo annotée enregistrée');
+    } catch (e) { erreur(e); }
+    setAnnot(false);
+  };
   const majPhoto = (ph, ch) => { Object.assign(ph, ch); setPhotos(x => [...x]); differe('ph-' + ph.id, () => modifier('photos', ph.id, { legende: ph.legende, moment: ph.moment, dans_rapport: ph.dans_rapport }).catch(erreur)); };
   const groupes = Object.keys(MOMENTS).filter(m => photos.some(ph => ph.moment === m));
   return html`<div class="stack" style="margin-top:18px">
@@ -518,6 +535,7 @@ function OngletPhotos({ d, p, recharger }) {
     </div>
     ${voir && html`<${Modal} titre="Photo" onClose=${() => setVoir(null)} large pied=${html`<button class="btn pri" onClick=${() => setVoir(null)}>Fermer</button>`}>
       ${urls[voir.id] && html`<img src=${urls[voir.id]} style="border-radius:12px;max-height:60vh;object-fit:contain;background:#000" />`}
+      <button class="btn pri" disabled=${!!annot} onClick=${() => annoter(voir)}><${Icon} n="pen" />${annot ? 'Enregistrement…' : 'Annoter / recadrer / pivoter'}</button>
       <div class="form">
         <${Texte} label="Légende" value=${voir.legende} onInput=${v => majPhoto(voir, { legende: v || null })} placeholder="ex. trou sous la porte du local" />
         <${Choix} label="Moment" vide=${false} value=${voir.moment} onChange=${v => majPhoto(voir, { moment: v })} options=${Object.entries(MOMENTS)} />

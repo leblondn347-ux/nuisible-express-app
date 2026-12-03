@@ -49,6 +49,20 @@ const ICONS = {
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   book: '<path d="M4 4h6a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H4zM20 4h-6a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h7z"/>',
+  hand: '<path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11M11 10V4.5a1.5 1.5 0 0 1 3 0V11M14 10.5V6a1.5 1.5 0 0 1 3 0v8a7 7 0 0 1-7 7h-.5a6 6 0 0 1-4.8-2.4L3 15.5a1.6 1.6 0 0 1 2.4-2L8 15"/>',
+  cross: '<path d="M5 5l10 10M15 5L5 15"/><path d="M17 14v7M19.5 16.5l-2.5-2.5"/>',
+  disc: '<circle cx="12" cy="12" r="8"/><path d="M11 9l1.5-1v8"/>',
+  arrow: '<path d="M5 19L19 5M10 5h9v9"/>',
+  text: '<path d="M5 6V4h14v2M12 4v16M9 20h6"/>',
+  rect: '<rect x="4" y="6" width="16" height="12" rx="1"/>',
+  crop: '<path d="M6 2v16h16M2 6h16v16"/>',
+  rotl: '<path d="M4 4v5h5"/><path d="M4.5 9A8 8 0 1 1 6 17"/>',
+  rotr: '<path d="M20 4v5h-5"/><path d="M19.5 9A8 8 0 1 0 18 17"/>',
+  undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
+  redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/>',
+  compass: '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
+  studio: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3M10 9l-3 3M13 15l5-5M15 10h3v3"/>',
+  ruler: '<path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/>',
 };
 export const Icon = ({ n, sw = 1.8 }) => html`<svg viewBox="0 0 24 24" width="1.15em" height="1.15em" style="vertical-align:-0.2em;flex:none" fill="none" stroke="currentColor" stroke-width=${sw} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" dangerouslySetInnerHTML=${{ __html: ICONS[n] || '' }}></svg>`;
 
@@ -78,29 +92,31 @@ export function Modal({ titre, onClose, children, pied, large }) {
 
 // Fenêtre ouverte « par programme » : const ok = await ouvrir(Composant, props)
 let modalEl;
-export function ouvrir(Comp, props = {}) {
-  modalEl ||= document.createElement('div');
-  if (!modalEl.isConnected) document.body.appendChild(modalEl);
+export function ouvrir(Comp, props = {}, dessus) {
+  // dessus : fenêtre posée par-dessus celles déjà ouvertes (sans les remplacer)
+  const el = dessus ? document.createElement('div') : (modalEl ||= document.createElement('div'));
+  if (!el.isConnected) document.body.appendChild(el);
   return new Promise(res => {
-    const fermer = v => { render(null, modalEl); res(v); };
-    render(html`<${Comp} ...${props} fermer=${fermer} />`, modalEl);
+    const fermer = v => { render(null, el); if (dessus) el.remove(); res(v); };
+    render(html`<${Comp} ...${props} fermer=${fermer} />`, el);
   });
 }
-export const confirmer = (message, { titre = 'Confirmer', oui = 'Oui', danger } = {}) => ouvrir(({ fermer }) => html`
+export const confirmer = (message, { titre = 'Confirmer', oui = 'Oui', danger, dessus } = {}) => ouvrir(({ fermer }) => html`
   <${Modal} titre=${titre} onClose=${() => fermer(false)} pied=${html`
     <button class="btn ghost" onClick=${() => fermer(false)}>Annuler</button>
     <button class=${cls('btn', danger ? 'danger' : 'pri')} onClick=${() => fermer(true)}>${oui}</button>`}>
     <p style="margin:0">${message}</p>
-  <//>`);
-export const demander = (message, { titre = 'Saisir', valeur = '', oui = 'Valider' } = {}) => ouvrir(({ fermer }) => {
+  <//>`, {}, dessus);
+export const demander = (message, { titre = 'Saisir', valeur = '', oui = 'Valider', dessus, multi } = {}) => ouvrir(({ fermer }) => {
   const [v, setV] = useState(valeur);
   return html`<${Modal} titre=${titre} onClose=${() => fermer(null)} pied=${html`
     <button class="btn ghost" onClick=${() => fermer(null)}>Annuler</button>
     <button class="btn pri" onClick=${() => fermer(v)}>${oui}</button>`}>
     <label class="fl">${message}</label>
-    <input class="inp" value=${v} onInput=${e => setV(e.target.value)} onKeyDown=${e => e.key === 'Enter' && fermer(v)} autofocus />
+    ${multi ? html`<textarea class="inp" rows="3" value=${v} onInput=${e => setV(e.target.value)} autofocus></textarea>`
+      : html`<input class="inp" value=${v} onInput=${e => setV(e.target.value)} onKeyDown=${e => e.key === 'Enter' && fermer(v)} autofocus />`}
   <//>`;
-});
+}, {}, dessus);
 
 // ---------- Champs ----------
 export const Champ = ({ label, children, full, hint }) => html`<div class=${cls('field', full && 'full')}>${label && html`<label class="fl">${label}</label>`}${children}${hint && html`<div class="hint">${hint}</div>`}</div>`;
