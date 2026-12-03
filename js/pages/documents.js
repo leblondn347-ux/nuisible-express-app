@@ -63,13 +63,14 @@ async function supprimerDoc(d) {
   await modifier('documents', d.id, { supprime_le: new Date().toISOString() }); return true;
 }
 
-function LigneDoc({ d, maj, client }) {
+function LigneDoc({ d, maj, client, dossier, deplacer, sel, onSel }) {
   const [ic, c] = icone(d);
-  return html`<div class="drow"><div class=${cls('dic', c)}>${ic}</div>
-    <div style="min-width:0"><span class="dn">${d.nom}</span><span class="small muted">${[d.type_document, fmtDate(d.date_document), d.numero_facture && 'Facture ' + d.numero_facture, client, fmtTaille(d.taille_octets)].filter(Boolean).join(' · ')}</span></div>
+  return html`<div class=${cls('drow', onSel && 'avecsel')}>${onSel && html`<input type="checkbox" class="selbox" checked=${sel} onChange=${onSel} aria-label=${'Sélectionner ' + d.nom} />`}<div class=${cls('dic', c)}>${ic}</div>
+    <div style="min-width:0"><span class="dn">${d.nom}</span><span class="small muted">${[dossier && '📁 ' + dossier, d.type_document, fmtDate(d.date_document), d.numero_facture && 'Facture ' + d.numero_facture, client, fmtTaille(d.taille_octets)].filter(Boolean).join(' · ')}</span></div>
     <div class="dacts"><button class="btn sm ghost" onClick=${() => ouvrirDoc(d)}>Ouvrir</button><button class="iconbtn" onClick=${() => telechargerDoc(d)} aria-label="Télécharger"><${Icon} n="dl" /></button>
       ${googlePret() && html`<button class="iconbtn" title="Envoyer vers Google Drive" onClick=${() => versDrive(d)} aria-label="Envoyer vers Google Drive"><${Icon} n="up" /></button>`}
-      ${estAdmin() && html`<button class="iconbtn" onClick=${async () => { try { if (await renommer(d)) maj(); } catch (e) { erreur(e); } }} aria-label="Renommer"><${Icon} n="pen" /></button>
+      ${estAdmin() && html`${deplacer && html`<button class="iconbtn" title="Ranger dans un dossier" onClick=${() => deplacer([d])} aria-label="Ranger dans un dossier"><${Icon} n="move" /></button>`}
+        <button class="iconbtn" onClick=${async () => { try { if (await renommer(d)) maj(); } catch (e) { erreur(e); } }} aria-label="Renommer"><${Icon} n="pen" /></button>
         <button class="iconbtn" onClick=${async () => { try { if (await supprimerDoc(d)) maj(); } catch (e) { erreur(e); } }} aria-label="Supprimer"><${Icon} n="trash" /></button>`}</div></div>`;
 }
 
@@ -164,34 +165,136 @@ export function Rapports() {
       </tbody></table></div>`}</div>`;
 }
 
-export function Documents() {
-  const [docs, recharger] = useCharge(() => chargerTous(null));
+// ---------- Dossiers de rangement (comme Google Drive) ----------
+const chargerDossiers = () => lire('dossiers-docs', () => run(sb.from('dossiers_documents').select('id, nom, parent_id').is('supprime_le', null)));
+const parNom = (a, b) => a.nom.localeCompare(b.nom, 'fr', { numeric: true });
+// Liste à plat de l'arborescence, avec le niveau (pour l'indentation)
+function arbre(dossiers, parent = null, niv = 0) {
+  return dossiers.filter(x => (x.parent_id || null) === parent).sort(parNom).flatMap(x => [{ ...x, niv }, ...arbre(dossiers, x.id, niv + 1)]);
+}
+const descendants = (dossiers, id) => [id, ...dossiers.filter(x => x.parent_id === id).flatMap(x => descendants(dossiers, x.id))];
+// Chemin d'un dossier : [racine…, dossier]
+function chemin(dossiers, id) {
+  const out = []; let x = dossiers.find(y => y.id === id);
+  while (x && out.length < 30) { out.unshift(x); x = dossiers.find(y => y.id === x.parent_id); }
+  return out;
+}
+
+// Fenêtre « Ranger dans… » : renvoie { id } (null = Mes documents) ou undefined si annulé
+function ChoixDossier({ fermer, dossiers, titre, exclure = [], actuel = null }) {
+  const [v, setV] = useState(actuel);
+  const [l, setL] = useState(dossiers);
+  const nouveau = async () => {
+    const n = (await demander('Nom du nouveau dossier', { titre: 'Nouveau dossier' }))?.trim(); if (!n) return;
+    try { const r = await ajouter('dossiers_documents', { nom: n, parent_id: v, cree_par: moi.profil?.id }); setL([...l, r]); setV(r.id); } catch (e) { erreur(e); }
+  };
+  return html`<${Modal} titre=${titre} onClose=${() => fermer()} pied=${html`<button class="btn ghost" onClick=${() => fermer()}>Annuler</button><button class="btn pri" onClick=${() => fermer({ id: v, dossiers: l })}>Ranger ici</button>`}>
+    <div class="arbre" style="max-height:55vh;overflow:auto">
+      <button class=${v === null ? 'on' : ''} onClick=${() => setV(null)}><${Icon} n="clip" /><b>Mes documents</b><span class="small muted">(hors dossier)</span></button>
+      ${arbre(l).map(x => html`<button class=${v === x.id ? 'on' : ''} disabled=${exclure.includes(x.id)} style=${`padding-left:${10 + x.niv * 22}px`} onClick=${() => setV(x.id)}><${Icon} n="folder" />${x.nom}</button>`)}
+    </div>
+    <button class="btn sm ghost" style="margin-top:6px" onClick=${nouveau}><${Icon} n="plus" />Nouveau dossier ici</button>
+  <//>`;
+}
+
+export function Documents({ q = {} }) {
+  const [docs, rechargerDocs] = useCharge(() => chargerTous(null));
+  const [dossiers, rechargerDossiers] = useCharge(() => chargerDossiers());
   const [qq, setQ] = useState('');
   const [type, setType] = useState('');
   const [att, setAtt] = useState(false);
   const [typeAjout, setTypeAjout] = useState('Autre');
-  if (!docs) return html`<${Chargement} />`;
+  const [sel, setSel] = useState(null); // null = pas en mode sélection, sinon liste d'id
+  if (!docs || !dossiers) return html`<${Chargement} />`;
+  const recharger = () => { rechargerDocs(); rechargerDossiers(); };
+  const ici = dossiers.some(x => x.id === q.dossier) ? q.dossier : null;
+  const cheminIci = ici ? chemin(dossiers, ici) : [];
+  const dossierCourant = cheminIci[cheminIci.length - 1];
+  const nomDossier = id => dossiers.find(x => x.id === id)?.nom;
+  const aller = id => { location.hash = '#/documents' + (id ? '?dossier=' + id : ''); };
+  const recherche = !!(qq.trim() || type);
   const types = [...new Set(docs.map(d => d.type_document))];
-  const l = docs.filter(d => (!type || d.type_document === type) && matches(qq, d.nom, d.client?.nom_affiche, d.numero_facture, d.type_document));
+  const sousDossiers = recherche ? [] : dossiers.filter(x => (x.parent_id || null) === ici).sort(parNom);
+  const l = recherche
+    ? docs.filter(d => (!type || d.type_document === type) && matches(qq, d.nom, d.client?.nom_affiche, d.numero_facture, d.type_document, nomDossier(d.rangement_id)))
+    : docs.filter(d => (d.rangement_id || null) === ici);
+  const compte = id => { const ids = descendants(dossiers, id); return docs.filter(d => ids.includes(d.rangement_id)).length; };
+
   const ajout = async fichiers => {
-    if (!fichiers.length) return;
+    if (!fichiers?.length) return;
     setAtt(true);
-    try { await ajouterDocuments(fichiers, {}, typeAjout); toast(`${fichiers.length} document(s) ajouté(s)`); recharger(); } catch (e) { erreur(e); }
+    try { await ajouterDocuments(fichiers, ici ? { rangement_id: ici } : {}, typeAjout); toast(`${fichiers.length} document(s) ajouté(s)${dossierCourant ? ' dans « ' + dossierCourant.nom + ' »' : ''}`); recharger(); } catch (e) { erreur(e); }
     setAtt(false);
   };
+  const nouveauDossier = async () => {
+    const n = (await demander(ici ? `Nom du sous-dossier (dans « ${dossierCourant.nom} »)` : 'Nom du dossier', { titre: 'Nouveau dossier' }))?.trim(); if (!n) return;
+    try { await ajouter('dossiers_documents', { nom: n, parent_id: ici, cree_par: moi.profil?.id }); toast(`Dossier « ${n} » créé`); recharger(); } catch (e) { erreur(e); }
+  };
+  const renommerDossier = async x => {
+    const n = (await demander('Nouveau nom du dossier', { titre: 'Renommer le dossier', valeur: x.nom }))?.trim(); if (!n || n === x.nom) return;
+    try { await modifier('dossiers_documents', x.id, { nom: n }); recharger(); } catch (e) { erreur(e); }
+  };
+  const deplacerDossier = async x => {
+    const r = await ouvrir(ChoixDossier, { dossiers, titre: `Déplacer le dossier « ${x.nom} »`, exclure: descendants(dossiers, x.id), actuel: x.parent_id || null });
+    if (!r || r.id === (x.parent_id || null)) { if (r) recharger(); return; }
+    try { await modifier('dossiers_documents', x.id, { parent_id: r.id }); toast('Dossier déplacé'); recharger(); } catch (e) { erreur(e); }
+  };
+  const supprimerDossier = async x => {
+    const n = compte(x.id), parent = nomDossier(x.parent_id) || 'Mes documents';
+    if (!(await confirmer(`Supprimer le dossier « ${x.nom} » ?${n ? ` Ses ${n} document(s) et sous-dossiers ne sont pas supprimés : ils remontent dans « ${parent} ».` : ''}`, { danger: true, oui: 'Supprimer le dossier' }))) return;
+    try {
+      for (const d of docs.filter(d => d.rangement_id === x.id)) await modifier('documents', d.id, { rangement_id: x.parent_id || null });
+      for (const s of dossiers.filter(s => s.parent_id === x.id)) await modifier('dossiers_documents', s.id, { parent_id: x.parent_id || null });
+      await modifier('dossiers_documents', x.id, { supprime_le: new Date().toISOString() });
+      toast('Dossier supprimé'); if (ici === x.id) aller(x.parent_id); else recharger();
+    } catch (e) { erreur(e); }
+  };
+  const deplacer = async liste => {
+    const r = await ouvrir(ChoixDossier, { dossiers, titre: liste.length > 1 ? `Ranger ${liste.length} documents dans…` : `Ranger « ${liste[0].nom} » dans…`, actuel: liste.length === 1 ? liste[0].rangement_id || null : ici });
+    if (!r) return;
+    try {
+      for (const d of liste) if ((d.rangement_id || null) !== r.id) await modifier('documents', d.id, { rangement_id: r.id });
+      toast(`${liste.length > 1 ? liste.length + ' documents rangés' : 'Document rangé'} dans « ${r.id ? (r.dossiers.find(x => x.id === r.id)?.nom) : 'Mes documents'} »`);
+      setSel(null); recharger();
+    } catch (e) { erreur(e); }
+  };
+  const basculer = id => setSel(sel.includes(id) ? sel.filter(x => x !== id) : [...sel, id]);
+
   return html`
     <${Titre} sur="Tous les fichiers" em="documents">Mes<//>
     <div class="grid2">
       <div class="stack">
-        <div class="search"><input class="inp" type="search" placeholder="Rechercher…" value=${qq} onInput=${e => setQ(e.target.value)} />
+        <div class="search"><input class="inp" type="search" placeholder="Rechercher dans tous les dossiers…" value=${qq} onInput=${e => setQ(e.target.value)} />
           <${Pastilles} multi=${false} valeurs=${type} onChange=${v => setType(v || '')} options=${types} /></div>
-        <div class="card">${l.length === 0 ? html`<${Vide}>Aucun document.<//>` : html`<div class="doclist">${l.map(d => html`<${LigneDoc} d=${d} maj=${recharger} client=${d.client?.nom_affiche} />`)}</div>`}</div>
+        ${!recherche && html`<div class="row" style="justify-content:space-between;align-items:center;gap:8px">
+          <nav class="crumbs" aria-label="Emplacement">${ici ? html`<a href="#/documents">Mes documents</a>` : html`<b>Mes documents</b>`}
+            ${cheminIci.map((x, i) => html`<span class="muted">›</span>${i < cheminIci.length - 1 ? html`<a href=${'#/documents?dossier=' + x.id}>${x.nom}</a>` : html`<b>📁 ${x.nom}</b>`}`)}</nav>
+          ${estAdmin() && html`<div class="row" style="gap:6px">
+            ${dossierCourant && html`<button class="iconbtn" title="Renommer ce dossier" aria-label="Renommer ce dossier" onClick=${() => renommerDossier(dossierCourant)}><${Icon} n="pen" /></button>
+              <button class="iconbtn" title="Déplacer ce dossier" aria-label="Déplacer ce dossier" onClick=${() => deplacerDossier(dossierCourant)}><${Icon} n="move" /></button>
+              <button class="iconbtn" title="Supprimer ce dossier" aria-label="Supprimer ce dossier" onClick=${() => supprimerDossier(dossierCourant)}><${Icon} n="trash" /></button>`}
+            <button class="btn sm" onClick=${nouveauDossier}><${Icon} n="folder" />+ ${ici ? 'Sous-dossier' : 'Nouveau dossier'}</button></div>`}
+        </div>`}
+        ${estAdmin() && l.length > 0 && html`<div class="row" style="gap:6px">${sel === null
+          ? html`<button class="btn sm ghost" onClick=${() => setSel([])}><${Icon} n="check" />Sélectionner pour ranger</button>`
+          : html`<button class="btn sm ghost" onClick=${() => setSel(sel.length === l.length ? [] : l.map(d => d.id))}>${sel.length === l.length ? 'Aucun' : 'Tous'}</button>
+            <button class="btn sm pri" disabled=${!sel.length} onClick=${() => deplacer(l.filter(d => sel.includes(d.id)))}><${Icon} n="move" />Ranger ${sel.length} document(s) dans…</button>
+            <button class="btn sm ghost" onClick=${() => setSel(null)}>Annuler</button>`}</div>`}
+        <div class="card">${sousDossiers.length === 0 && l.length === 0 ? html`<${Vide}>${recherche ? 'Aucun document trouvé.' : ici ? 'Ce dossier est vide. Ajoute des fichiers à droite (ou en bas sur téléphone), ou range ici des documents existants.' : 'Aucun document.'}<//>` : html`<div class="doclist">
+          ${sousDossiers.map(x => html`<div class="drow"><a class="dic dos" href=${'#/documents?dossier=' + x.id} aria-hidden="true" tabindex="-1"><${Icon} n="folder" /></a>
+            <a href=${'#/documents?dossier=' + x.id} style="min-width:0;color:inherit;text-decoration:none"><span class="dn">${x.nom}</span><span class="small muted">Dossier · ${compte(x.id)} document(s)${dossiers.some(s => s.parent_id === x.id) ? ' · contient des sous-dossiers' : ''}</span></a>
+            <div class="dacts"><a class="btn sm ghost" href=${'#/documents?dossier=' + x.id}>Ouvrir</a>
+              ${estAdmin() && html`<button class="iconbtn" onClick=${() => renommerDossier(x)} aria-label="Renommer le dossier"><${Icon} n="pen" /></button>
+                <button class="iconbtn" onClick=${() => deplacerDossier(x)} aria-label="Déplacer le dossier"><${Icon} n="move" /></button>
+                <button class="iconbtn" onClick=${() => supprimerDossier(x)} aria-label="Supprimer le dossier"><${Icon} n="trash" /></button>`}</div></div>`)}
+          ${l.map(d => html`<${LigneDoc} d=${d} maj=${recharger} client=${d.client?.nom_affiche} dossier=${recherche && nomDossier(d.rangement_id)} deplacer=${deplacer}
+            sel=${sel?.includes(d.id)} onSel=${sel !== null && (() => basculer(d.id))} />`)}</div>`}</div>
       </div>
-      <div class="card stack"><h3>Ajouter</h3>
+      <div class="card stack"><h3>Ajouter${dossierCourant ? html` dans « ${dossierCourant.nom} »` : ''}</h3>
         <${Choix} label="Type de document" vide=${false} value=${typeAjout} onChange=${setTypeAjout} options=${liste('type_document').length ? liste('type_document') : ['Autre']} />
         <button class="drop" disabled=${att} onClick=${async () => ajout(await choisirFichier({ multiple: true }))}
           onDragOver=${e => e.preventDefault()} onDrop=${e => { e.preventDefault(); ajout([...e.dataTransfer.files]); }}>
-          <${Icon} n="up" /><b>${att ? 'Envoi en cours…' : 'Choisir ou glisser des fichiers'}</b><span class="small muted">Assurance, Certibiocide, modèles, contrats… Pour un client, passe par sa fiche.</span></button>
+          <${Icon} n="up" /><b>${att ? 'Envoi en cours…' : 'Choisir ou glisser des fichiers'}</b><span class="small muted">${dossierCourant ? `Les fichiers iront dans le dossier « ${dossierCourant.nom} ».` : 'Assurance, Certibiocide, modèles, contrats… Pour un client, passe par sa fiche.'}</span></button>
         ${googlePret() && html`<button class="btn ghost" disabled=${att} onClick=${async () => ajout(await choisirDansDrive())}><${Icon} n="up" />Depuis Google Drive</button>`}
       </div></div>`;
 }
