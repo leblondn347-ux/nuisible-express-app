@@ -113,6 +113,9 @@ export async function pdfRapport(d, p) {
     ]);
     if (rel.length) histo = await run(sb.from('v_historique_postes').select('*').eq('site_id', site.id).order('date_passage', { ascending: false }).limit(2000));
   }
+  // Relevés des postes supprimés ou retirés sans rien noté : ignorés
+  const plein = r => r && (r.consommation || (r.releves_produits || []).length || (r.etat && r.etat !== 'en_place') || r.commentaire);
+  rel = rel.filter(r => postes.some(po => po.id === r.poste_id && (po.actif || plein(r))));
   const relDe = id => rel.find(r => r.poste_id === id);
   const postesRel = postes.filter(po => relDe(po.id) || po.actif);
 
