@@ -3,6 +3,7 @@ import { html, useState, Icon, Titre, Presta, Statut, Chargement, Vide, useCharg
 import { sb, run, moi, lire, modifier } from '../db.js';
 import { passagesPeriode, materiel, valeursTexte, texteType, lendemain, aVenir, rapportsAEnvoyer, lireFiltreTech, filtrerTech } from '../data.js';
 import { FiltreTech } from './planning.js';
+import { CarteBoussole } from '../boussole.js';
 import { nomTech, ref, estAdmin } from '../db.js';
 import { fmtTime, fmtDateLong, fmtDate, addDays, mailHref, smsHref, today, dayKey, JOURS } from '../util.js';
 
@@ -55,6 +56,7 @@ export function Accueil() {
       <a class="stat" href="#/planning?vue=aplanifier"><b>${tb.passages_a_planifier ?? 0}</b><span>Passage(s) à planifier</span></a>
       <a class="stat" href="#/contrats"><b>${(tb.contrats_a_renouveler ?? 0) + (tb.bilans_j35_en_retard ?? 0)}</b><span>Contrat(s) / bilan(s) J+35 en attente</span></a>
     </div>
+    <${CarteBoussole} />
     <div class="grid2">
       <div class="card">
         <div class="ch"><h3>Aujourd'hui</h3><a class="link" href="#/planning">Tout le planning</a></div>

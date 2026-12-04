@@ -2,6 +2,7 @@
 import { html, useState, useEffect, useRef, Icon, Chargement, Vide, Modal, ouvrir, Texte, Choix, TexteListe, Champ, Pastilles, Bascule, erreur, toast, confirmer, choisirFichier } from '../ui.js';
 import { sb, run, moi, ref, liste, produit, modifier, ajouter, ajouterPlusieurs, supprimer, envoyerFichier, urlFichier, cheminEntreprise } from '../db.js';
 import { adresseDe } from '../data.js';
+import { retoucherFichier, versPourcent, depuisPourcent } from '../studio.js';
 import { nomProduit } from './nouvelle.js';
 import { ETATS_POSTE, CATEGORIES_POSTE, fmtDate, reduireImage, uuid, cls, today, differe } from '../util.js';
 
@@ -18,6 +19,7 @@ export function OngletPostes({ d, p }) {
   const [sel, setSel] = useState(null);
   const [img, setImg] = useState(null);
   const [filtre, setFiltre] = useState('tous');
+  const [retouche, setRetouche] = useState(false);
 
   const charger = async () => {
     if (!site) return setPlans([]);
@@ -129,6 +131,33 @@ export function OngletPostes({ d, p }) {
       modifier('postes', sel, { position_x: x, position_y: y, plan_id: planId }).catch(erreur); setMode(null); toast('Poste déplacé');
     }
   };
+  // Studio : recadrer, pivoter, annoter le plan. Les postes déjà placés suivent le recadrage / la rotation.
+  const retoucherPlan = async () => {
+    try {
+      const r = await retoucherFichier({ bucket: 'plans', chemin: plan.image_chemin, retouche: plan.retouche, titre: plan.nom });
+      if (!r) return;
+      setRetouche(true);
+      const W = r.retouche.largeur, H = r.retouche.hauteur, ancien = plan.retouche || { rot: 0, crop: null };
+      const chemin = cheminEntreprise('sites', site.id, plan.id + '-' + Date.now() + '.jpg');
+      await envoyerFichier('plans', chemin, r.blob, 'image/jpeg');
+      await modifier('plans', plan.id, { image_chemin: chemin, retouche: r.retouche });
+      let hors = 0;
+      const maj = [];
+      for (const po of postes.filter(x => x.plan_id === plan.id && x.position_x != null)) {
+        const [x, y] = depuisPourcent(ancien, W, H, +po.position_x, +po.position_y);
+        let [nx, ny] = versPourcent(r.retouche, W, H, x, y);
+        nx = +nx.toFixed(2); ny = +ny.toFixed(2);
+        const dehors = nx < 0 || nx > 100 || ny < 0 || ny > 100;
+        if (dehors) hors++;
+        const ch = dehors ? { position_x: null, position_y: null } : { position_x: nx, position_y: ny };
+        if (ch.position_x !== +po.position_x || ch.position_y !== +po.position_y) { maj.push([po.id, ch]); await modifier('postes', po.id, ch); }
+      }
+      setPostes(l => l.map(po => { const m = maj.find(([id]) => id === po.id); return m ? { ...po, ...m[1] } : po; }));
+      setPlans(l => l.map(x => x.id === plan.id ? { ...x, image_chemin: chemin, retouche: r.retouche } : x));
+      toast(hors ? `Plan enregistré. ${hors} poste(s) hors du cadre : à replacer.` : 'Plan enregistré');
+    } catch (e) { erreur(e); }
+    setRetouche(false);
+  };
   const ajoutPlan = async () => { const r = await ouvrir(FormPlan, { site, ordre: plans.length }); if (r) { setPlans(l => [...l, r]); setPlanId(r.id); } };
   const modifPoste = async po => { const r = await ouvrir(FormPoste, { po }); if (r === 'retire') { setPostes(l => l.filter(x => x.id !== po.id)); } else if (r) setPostes(l => l.map(x => x.id === r.id ? r : x)); };
   const histo = po => ouvrir(Historique, { po });
@@ -160,6 +189,7 @@ export function OngletPostes({ d, p }) {
             </div></div>
           <div class="row">
             <button class=${cls('btn sm', mode === 'ajout' ? 'pri' : 'ghost')} onClick=${() => setMode(mode === 'ajout' ? null : 'ajout')}><${Icon} n="plus" />${mode === 'ajout' ? 'Touche le plan pour placer (terminer)' : 'Placer des postes'}</button>
+            ${plan.image_chemin && html`<button class="btn sm ghost" disabled=${retouche} onClick=${retoucherPlan}><${Icon} n="pen" />${retouche ? 'Enregistrement…' : 'Retoucher le plan'}</button>`}
             ${sel && html`<button class=${cls('btn sm', mode === 'deplacer' ? 'pri' : 'ghost')} onClick=${() => setMode(mode === 'deplacer' ? null : 'deplacer')}>${mode === 'deplacer' ? 'Touche le nouvel endroit' : `Déplacer le poste ${postes.find(x => x.id === sel)?.numero}`}</button>`}
           </div>`
         : html`<${Vide}>Ajoute un plan : photo du plan d'évacuation, ou capture de la vue satellite pour un jardin.<br /><button class="btn pri sm" style="margin-top:10px" onClick=${ajoutPlan}><${Icon} n="plus" />Ajouter un plan</button><//>`}

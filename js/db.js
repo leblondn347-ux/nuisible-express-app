@@ -73,20 +73,29 @@ export async function chargerRef() {
 }
 
 // Lecture avec copie locale : si le réseau manque, on montre la dernière version connue
+// (la copie renvoyée porte copieDu = date de la copie, pour pouvoir prévenir « affiché sans réseau »)
 export async function lire(cle, fn) {
   try {
     const d = await fn();
-    try { localStorage.setItem('ne34-c-' + cle, JSON.stringify(d)); } catch (e) { nettoyerCache(); }
+    majCopie(cle, d);
     return d;
   } catch (e) {
     if (!estReseau(e)) throw e;
     const c = localStorage.getItem('ne34-c-' + cle);
-    if (c) return JSON.parse(c);
+    if (c) {
+      const d = JSON.parse(c);
+      if (d && typeof d === 'object') Object.defineProperty(d, 'copieDu', { value: localStorage.getItem('ne34-t-' + cle) || '', enumerable: false });
+      return d;
+    }
     throw e;
   }
 }
+// Met à jour la copie locale (ex. photo prise sans réseau : elle reste visible si on rouvre la fiche hors ligne)
+export function majCopie(cle, d) {
+  try { localStorage.setItem('ne34-c-' + cle, JSON.stringify(d)); localStorage.setItem('ne34-t-' + cle, new Date().toISOString()); } catch (e) { nettoyerCache(); }
+}
 function nettoyerCache() {
-  Object.keys(localStorage).filter(k => k.startsWith('ne34-c-')).slice(0, 40).forEach(k => localStorage.removeItem(k));
+  Object.keys(localStorage).filter(k => k.startsWith('ne34-c-') || k.startsWith('ne34-t-')).slice(0, 60).forEach(k => localStorage.removeItem(k));
 }
 
 // ---------- File d'attente hors connexion ----------

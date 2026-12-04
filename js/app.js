@@ -13,15 +13,16 @@ import { Rapports, Documents } from './pages/documents.js';
 import { Contrats, FicheContrat } from './pages/contrats.js';
 import { Reglages, Registre } from './pages/reglages.js';
 import { ImportAgenda } from './pages/import-agenda.js';
+import { Studio } from './pages/studio.js';
 
 const ROUTES = {
   accueil: Accueil, planning: Planning, clients: Clients, client: FicheClient, nouvelle: NouvelleIntervention,
   intervention: Intervention, produits: Produits, rapports: Rapports, documents: Documents,
-  contrats: Contrats, contrat: FicheContrat, reglages: Reglages, registre: Registre, 'import-agenda': ImportAgenda,
+  contrats: Contrats, contrat: FicheContrat, reglages: Reglages, registre: Registre, 'import-agenda': ImportAgenda, studio: Studio,
 };
 const PARENT = { client: 'clients', intervention: 'planning', nouvelle: 'planning', contrat: 'contrats', registre: 'reglages', 'import-agenda': 'reglages' };
 const NAV = [['accueil', 'home', 'Accueil'], ['planning', 'cal', 'Planning'], ['clients', 'users', 'Clients'], ['contrats', 'contract', 'Contrats'],
-  ['produits', 'flask', 'Produits AMM'], ['rapports', 'doc', 'Rapports'], ['documents', 'clip', 'Documents'], ['reglages', 'gear', 'Réglages']];
+  ['produits', 'flask', 'Produits AMM'], ['rapports', 'doc', 'Rapports'], ['documents', 'clip', 'Documents'], ['studio', 'studio', 'Studio plans'], ['reglages', 'gear', 'Réglages']];
 
 export function lireRoute() {
   const [chemin, qs] = (location.hash.replace(/^#\/?/, '') || 'accueil').split('?');
@@ -69,7 +70,7 @@ function Coquille({ route, children }) {
         <a href="#/planning" class=${cur === 'planning' ? 'on' : ''}><${Icon} n="cal" />Planning</a>
         <a href="#/nouvelle" class="plus" aria-label="Nouvelle intervention"><span><${Icon} n="plus" sw="2.4" /></span></a>
         <a href="#/clients" class=${cur === 'clients' ? 'on' : ''}><${Icon} n="users" />Clients</a>
-        <button class=${['contrats', 'produits', 'rapports', 'documents', 'reglages'].includes(cur) ? 'on' : ''} onClick=${() => setPlus(!plus)}><${Icon} n="more" />Plus</button>
+        <button class=${['contrats', 'produits', 'rapports', 'documents', 'studio', 'reglages'].includes(cur) ? 'on' : ''} onClick=${() => setPlus(!plus)}><${Icon} n="more" />Plus</button>
       </nav>
       ${plus && html`<div class="morepop" onClick=${() => setPlus(false)}>
         ${NAV.slice(3).map(([v, i, l]) => html`<a href=${'#/' + v}><${Icon} n=${i} />${l}</a>`)}</div>`}
