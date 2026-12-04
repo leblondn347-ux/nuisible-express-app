@@ -88,7 +88,7 @@ async function supprimerDoc(d) {
 function LigneDoc({ d, maj, client, dossier, deplacer, sel, onSel }) {
   const [ic, c] = icone(d);
   return html`<div class=${cls('drow', onSel && 'avecsel')}>${onSel && html`<input type="checkbox" class="selbox" checked=${sel} onChange=${onSel} aria-label=${'Sélectionner ' + d.nom} />`}<div class=${cls('dic', c)}>${ic}</div>
-    <div style="min-width:0"><span class="dn">${d.nom}</span><span class="small muted">${[dossier && '📁 ' + dossier, d.type_document, fmtDate(d.date_document), d.numero_facture && 'Facture ' + d.numero_facture, client, fmtTaille(d.taille_octets)].filter(Boolean).join(' · ')}</span></div>
+    <div style="min-width:0"><span class="dn">${d.nom}</span><span class="small muted">${[dossier && '📁 ' + dossier, /^https?:/.test(d.chemin || '') && 'Google Drive', d.type_document, fmtDate(d.date_document), d.numero_facture && 'Facture ' + d.numero_facture, client, fmtTaille(d.taille_octets)].filter(Boolean).join(' · ')}</span></div>
     <div class="dacts"><button class="btn sm ghost" onClick=${() => ouvrirDoc(d)}>Ouvrir</button><button class="iconbtn" onClick=${() => telechargerDoc(d)} aria-label="Télécharger"><${Icon} n="dl" /></button>
       ${googlePret() && html`<button class="iconbtn" title="Envoyer vers Google Drive" onClick=${() => versDrive(d)} aria-label="Envoyer vers Google Drive"><${Icon} n="up" /></button>`}
       ${estAdmin() && html`${deplacer && html`<button class="iconbtn" title="Ranger dans un dossier" onClick=${() => deplacer([d])} aria-label="Ranger dans un dossier"><${Icon} n="move" /></button>`}
@@ -130,7 +130,7 @@ export function ListeDocuments({ filtre, rattachement, typeDefaut = 'Autre', dat
     try {
       if (!window.JSZip) await new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'js/vendor/jszip.js'; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
       const z = new window.JSZip(), noms = new Set();
-      for (const d of docs) { let n = d.nom.includes('.') ? d.nom : d.nom + '.' + extOf(d.chemin); while (noms.has(n)) n = '_' + n; noms.add(n); z.file(`${d.type_document || 'Autre'}/${n.replace(/[\\/:*?"<>|]/g, '-')}`, await blobFichier('documents', d.chemin)); }
+      for (const d of docs.filter(x => !/^https?:/.test(x.chemin || ''))) { let n = d.nom.includes('.') ? d.nom : d.nom + '.' + extOf(d.chemin); while (noms.has(n)) n = '_' + n; noms.add(n); z.file(`${d.type_document || 'Autre'}/${n.replace(/[\\/:*?"<>|]/g, '-')}`, await blobFichier('documents', d.chemin)); }
       telecharger(await z.generateAsync({ type: 'blob' }), 'Dossier-client.zip');
     } catch (e) { erreur(e); }
     setAtt(false);

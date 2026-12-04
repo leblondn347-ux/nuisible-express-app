@@ -167,8 +167,10 @@ export async function envoyerFichier(bucket, path, blob, contentType) {
   return path;
 }
 const apercus = new Map();
+export const estLien = c => /^https?:\/\//.test(c || '');
 export async function urlFichier(bucket, path) {
   if (!path) return null;
+  if (estLien(path)) return path; // fichier rangé dans Google Drive : lien direct
   const k = bucket + '/' + path, c = apercus.get(k);
   if (c && c.t > Date.now()) return c.url;
   const { data, error } = await sb.storage.from(bucket).createSignedUrl(path, 3600);
