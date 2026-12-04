@@ -1,6 +1,6 @@
 // Fiche d'intervention (un passage) : infos, constats, produits, postes, photos, délai de rentrée, fin, rapport
 import { html, useState, useEffect, useRef, Icon, Presta, Statut, Chargement, Vide, useCharge, Texte, Choix, TexteListe, Champ, Pastilles, Bascule, ouvrir, Modal, erreur, toast, aller, confirmer, choisirFichier, useRefData } from '../ui.js';
-import { sb, run, moi, ref, liste, prestation, produit, estAdmin, modifier, ajouter, enregistrer, envoyerFichier, urlFichier, cheminEntreprise, lire, nomTech } from '../db.js';
+import { sb, run, moi, ref, liste, prestation, produit, estAdmin, modifier, ajouter, enregistrer, envoyerFichier, urlFichier, cheminEntreprise, lire, nomTech, majCopie } from '../db.js';
 import { adresseDe, valeursTexte } from '../data.js';
 import { fmtDate, fmtTime, fmtDateTime, fmtDuree, telHref, smsHref, mapsHref, position, reduireImage, uuid, STATUTS, MOMENTS, DEVIS_STATUTS, VISITE_DEVIS, cls, debounce, differe } from '../util.js';
 import { FenetrePlanifier } from './planning.js';
@@ -47,6 +47,13 @@ export function Intervention({ id, q }) {
     try { await modifier('passages', id, champs); } catch (e) { erreur(e); }
   }, 900));
   useEffect(() => { if (d) setP(d.p); }, [d]);
+  // Fiche affichée depuis la copie du téléphone (pas de réseau) : on recharge dès que le réseau revient
+  useEffect(() => {
+    if (d?.copieDu === undefined) return;
+    const f = () => recharger(); addEventListener('online', f);
+    const t = setInterval(() => navigator.onLine && recharger(), 30000);
+    return () => { removeEventListener('online', f); clearInterval(t); };
+  }, [d]);
   useEffect(() => () => envoi.current.flush?.(), []);
   if (!d || !p) return html`<${Chargement} />`;
   const { dossier, client, payeur, site, autres } = d;
@@ -73,6 +80,7 @@ export function Intervention({ id, q }) {
           <button class="btn sm" onClick=${async () => { if (await ouvrir(FenetreModifierRdv, { d, p })) recharger(); }}><${Icon} n="pen" />Modifier le RDV</button>
           ${['fait', 'rapport_envoye', 'facture', 'annule'].includes(p.statut) && html`<button class="btn sm ghost" onClick=${() => rouvrir(p, recharger)}>↺ Rouvrir</button>`}</div>`}</div>
     </div>
+    ${d.copieDu !== undefined && html`<div class="offline" style="border-radius:12px;margin:10px 0">Affiché sans réseau : copie gardée sur le téléphone${d.copieDu ? ' (du ' + fmtDateTime(d.copieDu) + ')' : ''}. Les derniers changements peuvent manquer : tout revient dès que le réseau est là. <button class="link" onClick=${recharger}>Réessayer</button></div>`}
     ${bloque && html`<div class="infobox">Ce rapport a été envoyé : seul l'administrateur peut le modifier.</div>`}
     <div class="tabs" role="tablist">${onglets.map(([k, l, n]) => html`<button role="tab" class=${onglet === k ? 'on' : ''} aria-selected=${onglet === k} onClick=${() => setOnglet(k)}>${l}${n ? html`<span class="n">${n}</span>` : ''}</button>`)}</div>
     <fieldset disabled=${bloque} style="border:0;padding:0;margin:0;min-width:0">
@@ -80,7 +88,7 @@ export function Intervention({ id, q }) {
       ${onglet === 'constats' && html`<${OngletConstats} d=${d} p=${p} maj=${maj} recharger=${recharger} />`}
       ${onglet === 'produits' && html`<${OngletProduits} d=${d} p=${p} recharger=${recharger} />`}
       ${onglet === 'postes' && html`<${OngletPostes} d=${d} p=${p} recharger=${recharger} />`}
-      ${onglet === 'photos' && html`<${OngletPhotos} d=${d} p=${p} recharger=${recharger} />`}
+      ${onglet === 'photos' && html`<${OngletPhotos} key=${d.copieDu === undefined ? 'reseau' : 'copie'} d=${d} p=${p} recharger=${recharger} />`}
       ${onglet === 'delai' && html`<${OngletDelai} d=${d} p=${p} maj=${maj} majTout=${majTout} />`}
       ${onglet === 'docs' && html`<div class="card" style="margin-top:18px"><div class="ch"><h3>Ancien rapport et documents de ce passage</h3></div>
         <p class="small muted" style="margin-top:0">Ajoute ici le rapport de ce passage (PDF ou photo), depuis le téléphone, l'ordinateur ou ton Google Drive.</p>
@@ -500,7 +508,7 @@ function OngletPhotos({ d, p, recharger }) {
         await envoyerFichier('photos', chemin, blob, 'image/jpeg');
         const row = await ajouter('photos', { id: pid, passage_id: p.id, chemin, moment, prise_le: new Date(f.lastModified || Date.now()).toISOString(), latitude: pos?.lat ?? null, longitude: pos?.lng ?? null, ordre: photos.length, cree_par: moi.profil?.id });
         setUrls(x => ({ ...x, [pid]: URL.createObjectURL(blob) }));
-        setPhotos(x => [...x, row]); d.photos.push(row);
+        setPhotos(x => [...x, row]); d.photos.push(row); majCopie('inter-' + p.id, d);
       } catch (e) { erreur(e); }
     }
     toast(fichiers.length > 1 ? `${fichiers.length} photos ajoutées` : 'Photo ajoutée');
@@ -515,7 +523,7 @@ function OngletPhotos({ d, p, recharger }) {
       const chemin = cheminEntreprise('passages', p.id, ph.id + '-annotee-' + Date.now() + '.jpg');
       await envoyerFichier('photos', chemin, r.blob, 'image/jpeg');
       await modifier('photos', ph.id, { chemin, retouche: r.retouche });
-      Object.assign(ph, { chemin, retouche: r.retouche });
+      Object.assign(ph, { chemin, retouche: r.retouche }); majCopie('inter-' + p.id, d);
       setUrls(x => ({ ...x, [ph.id]: URL.createObjectURL(r.blob) })); setPhotos(x => [...x]);
       toast('Photo annotée enregistrée');
     } catch (e) { erreur(e); }
