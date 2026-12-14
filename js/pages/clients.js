@@ -183,7 +183,7 @@ export function FicheClient({ id }) {
       if (ids.length) { await run(sb.from('passages').update({ supprime_le: t }).in('dossier_id', ids)); await run(sb.from('dossiers').update({ supprime_le: t }).in('id', ids)); }
       await run(sb.from('clients').update({ supprime_le: t }).eq('id', c.id)); aller('clients');
     } catch (e) { erreur(e); } } };
-  const vcard = () => telecharger(new Blob([`BEGIN:VCARD\r\nVERSION:3.0\r\nFN:${c.nom_affiche}\r\n${c.prenom || c.nom ? `N:${c.nom || ''};${c.prenom || ''};;;\r\n` : ''}${pro ? `ORG:${c.raison_sociale}\r\n` : ''}${c.telephone ? `TEL;TYPE=CELL:${c.telephone}\r\n` : ''}${c.email ? `EMAIL:${c.email}\r\n` : ''}${c.adresse ? `ADR;TYPE=WORK:;;${c.adresse};${c.ville || ''};;${c.code_postal || ''};France\r\n` : ''}NOTE:Client Nuisible Express 34\r\nEND:VCARD\r\n`], { type: 'text/vcard' }), (c.nom_affiche || 'contact') + '.vcf');
+  const vcard = () => telecharger(new Blob([`BEGIN:VCARD\r\nVERSION:3.0\r\nFN:${c.nom_affiche}\r\n${c.prenom || c.nom ? `N:${c.nom || ''};${c.prenom || ''};;;\r\n` : ''}${pro ? `ORG:${c.raison_sociale}\r\n` : ''}${c.telephone ? `TEL;TYPE=CELL:${c.telephone}\r\n` : ''}${c.email ? `EMAIL:${c.email}\r\n` : ''}${c.adresse ? `ADR;TYPE=WORK:;;${c.adresse};${c.ville || ''};;${c.code_postal || ''};France\r\n` : ''}NOTE:Client ${moi.entreprise?.nom || ''}\r\nEND:VCARD\r\n`], { type: 'text/vcard' }), (c.nom_affiche || 'contact') + '.vcf');
   return html`
     <div class="head"><div><div class="eyebrow">${pro ? (SOUS_TYPES[c.sous_type] || 'Professionnel') : 'Particulier'}${donneur ? html` · rattaché à <a href=${'#/client/' + donneur.id}>${donneur.nom_affiche}</a>` : ''}</div>
       <h1 class="ptitle">${c.nom_affiche}</h1></div>

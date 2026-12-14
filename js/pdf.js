@@ -1,4 +1,5 @@
 // Documents PDF : rapport d'intervention, avis de passage, fiche délai de rentrée
+import { MAISON } from './config.js';
 import { sb, run, moi, ref, produit, nuisible, prestation, urlFichier, nomTech } from './db.js';
 import { adresseDe } from './data.js';
 import { fmtDate, fmtTime, fmtDateTime, fmtDuree, ETATS_POSTE, CATEGORIES_POSTE, MOMENTS } from './util.js';
@@ -8,7 +9,8 @@ const OR = [217, 84, 30], NOIR = [17, 17, 17], GRIS = [107, 105, 101], LIGNE = [
 const nomP = p => p ? (p.nom_usuel || p.nom) : '';
 
 // Logo choisi dans Réglages, sinon le logo fourni avec l'appli
-const logoEntreprise = async (e, max) => (e.logo_chemin && await image('entreprise', e.logo_chemin, max, false)) || image(null, new URL('../icons/logo-entreprise-512.png', import.meta.url).href, max, false);
+const logoEntreprise = async (e, max) => (e.logo_chemin && await image('entreprise', e.logo_chemin, max, false))
+  || ((e.id === MAISON || e.demo_de === MAISON) ? image(null, new URL('../icons/logo-entreprise-512.png', import.meta.url).href, max, false) : null);
 async function image(bucket, chemin, max = 1400, jpeg = true) {
   if (!chemin) return null;
   try {

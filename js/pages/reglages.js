@@ -73,7 +73,7 @@ function AgendaGoogle() {
   return html`<div class="card stack" style="grid-column:1/-1"><h3>Google Agenda</h3>
     <div class="grid2e" style="gap:18px">
       <div class="stack" style="gap:10px"><b>1 · Mes interventions dans Google Agenda</b>
-        <p class="small muted" style="margin:0">Tes interventions apparaissent toutes seules dans ton Google Agenda, dans un agenda à part « Interventions Nuisible Express 34 ». Ce lien est personnel : ne le partage pas.</p>
+        <p class="small muted" style="margin:0">Tes interventions apparaissent toutes seules dans ton Google Agenda, dans un agenda à part « Interventions ». Ce lien est personnel : ne le partage pas.</p>
         <div class="row"><input class="inp" style="flex:1;font-size:.8rem" readonly value=${lien} onFocus=${e => e.target.select()} /><button class="btn sm pri" onClick=${() => copier(lien)}>Copier</button></div>
         <ol class="small" style="margin:0;padding-left:18px;line-height:1.6">
           <li>Sur l'ordinateur, ouvre <a href="https://calendar.google.com/calendar/u/0/r/settings/addbyurl" target="_blank">Google Agenda › Ajouter à partir de l'URL</a>.</li>
@@ -188,7 +188,7 @@ async function partagerCode(c) {
 
 function Equipe() {
   const [d, recharger] = useCharge(async () => ({
-    profils: await run(sb.from('profils').select('*')),
+    profils: (await run(sb.from('profils').select('*'))).filter(p => p.entreprise_id === moi.entreprise?.id),
     codes: await run(sb.from('codes_acces').select('*').order('cree_le', { ascending: false })),
     inv: await run(sb.from('invitations').select('*').order('cree_le', { ascending: false })),
   }));

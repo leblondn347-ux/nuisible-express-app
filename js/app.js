@@ -1,6 +1,8 @@
 // Nuisible Express 34 : point d'entrée de l'application
-import { html, render, useState, useEffect, Icon, Chargement, toast, aller } from './ui.js';
-import { sb, moi, chargerRef, estAdmin, onFile, enAttente, vider, urlFichier, onEnreg } from './db.js';
+import { html, render, useState, useEffect, Icon, Chargement, toast, aller, erreur } from './ui.js';
+import { sb, moi, chargerRef, estAdmin, estProprietaire, enConsultation, consulter, onFile, enAttente, vider, urlFichier, onEnreg } from './db.js';
+import { MAISON } from './config.js';
+import { Plateforme } from './pages/plateforme.js';
 import { cls } from './util.js';
 import { Connexion, NouveauMotDePasse } from './pages/connexion.js';
 import { Accueil } from './pages/accueil.js';
@@ -17,7 +19,7 @@ import { ImportAgenda } from './pages/import-agenda.js';
 const ROUTES = {
   accueil: Accueil, planning: Planning, clients: Clients, client: FicheClient, nouvelle: NouvelleIntervention,
   intervention: Intervention, produits: Produits, rapports: Rapports, documents: Documents,
-  contrats: Contrats, contrat: FicheContrat, reglages: Reglages, registre: Registre, 'import-agenda': ImportAgenda,
+  contrats: Contrats, contrat: FicheContrat, reglages: Reglages, registre: Registre, 'import-agenda': ImportAgenda, plateforme: Plateforme,
 };
 const PARENT = { client: 'clients', intervention: 'planning', nouvelle: 'planning', contrat: 'contrats', registre: 'reglages', 'import-agenda': 'reglages' };
 const NAV = [['accueil', 'home', 'Accueil'], ['planning', 'cal', 'Planning'], ['clients', 'users', 'Clients'], ['contrats', 'contract', 'Contrats'],
@@ -32,7 +34,10 @@ export function lireRoute() {
 function Logo({ petit }) {
   const [url, setUrl] = useState(null);
   useEffect(() => { if (moi.entreprise?.logo_chemin) urlFichier('entreprise', moi.entreprise.logo_chemin).then(setUrl); }, [moi.entreprise?.logo_chemin]);
-  if (url) return html`<a class="brand" href="#/accueil"><img src=${url} alt="Nuisible Express 34" /></a>`;
+  const e = moi.entreprise || {};
+  if (url) return html`<a class="brand" href="#/accueil"><img src=${url} alt=${e.nom || ''} /></a>`;
+  // Sans logo : le nom de l'entreprise en texte (le logo Nuisible Express 34 reste celui de l'entreprise d'origine)
+  if (e.id && e.id !== MAISON && e.demo_de !== MAISON) return html`<a class="brand nom-seul" href="#/accueil"><b>${e.nom}</b>${!petit && html`<small>Gestion des interventions</small>`}</a>`;
   return html`<a class="brand avec-logo" href="#/accueil"><img class="rond" src="icons/ne34-logo-160.png" alt="" /><div><b>NUISIBLE</b><span>EXPRESS 34</span>${!petit && html`<small>Gestion des interventions</small>`}</div></a>`;
 }
 
@@ -46,11 +51,12 @@ function Coquille({ route, children }) {
   useEffect(() => setPlus(false), [route.nom, route.id]);
   const p = moi.profil || {};
   const nom = [p.prenom, p.nom].filter(Boolean).join(' ') || p.email || '';
-  const top = NAV.some(n => n[0] === route.nom);
+  const nav = estProprietaire() ? [...NAV, ['plateforme', 'box', 'Plateforme']] : NAV;
+  const top = nav.some(n => n[0] === route.nom);
   return html`<div class="shell">
     <aside class="side">
       <${Logo} />
-      <nav class="nav">${NAV.map(([v, i, l]) => html`<a href=${'#/' + v} class=${cur === v ? 'on' : ''}><${Icon} n=${i} />${l}</a>`)}</nav>
+      <nav class="nav">${nav.map(([v, i, l]) => html`<a href=${'#/' + v} class=${cur === v ? 'on' : ''}><${Icon} n=${i} />${l}</a>`)}</nav>
       <a class="btn pri newbtn" href="#/nouvelle"><${Icon} n="plus" sw="2.2" />Nouvelle intervention</a>
       <a class="side-user" href="#/reglages"><div class="avatar">${(nom[0] || '?').toUpperCase()}</div><div><b>${nom}</b><br /><span style="color:var(--side-muted)">${estAdmin() ? 'Administrateur' : 'Technicien'}</span></div></a>
     </aside>
@@ -59,6 +65,7 @@ function Coquille({ route, children }) {
         ${top ? html`<${Logo} petit />` : html`<button class="back" onClick=${() => history.length > 1 ? history.back() : aller(cur)} aria-label="Retour"><${Icon} n="back" sw="2.2" /></button>`}
         <a class="avatar" href="#/reglages" style="text-decoration:none">${(nom[0] || '?').toUpperCase()}</a>
       </header>
+      ${enConsultation() && html`<div class="offline consult">Tu consultes <b>${moi.plateforme.consultee_nom}</b> en lecture seule (visible par toi seul). <button class="link" onClick=${() => consulter(null).catch(erreur)}>Revenir à mon entreprise</button></div>`}
       ${moi.entreprise?.demo_de && html`<div class="offline demo">Espace de démonstration : les clients sont fictifs, tu peux tout essayer.</div>`}
       ${(!enLigne || file > 0) && html`<div class="offline">${!enLigne ? 'Hors connexion : tes saisies sont gardées sur l’appareil. ' : ''}${file > 0 ? `${file} modification(s) en attente d’envoi.` : ''}
         ${enLigne && file > 0 && html` <button class="link" onClick=${vider}>Envoyer maintenant</button>`}</div>`}
@@ -69,10 +76,10 @@ function Coquille({ route, children }) {
         <a href="#/planning" class=${cur === 'planning' ? 'on' : ''}><${Icon} n="cal" />Planning</a>
         <a href="#/nouvelle" class="plus" aria-label="Nouvelle intervention"><span><${Icon} n="plus" sw="2.4" /></span></a>
         <a href="#/clients" class=${cur === 'clients' ? 'on' : ''}><${Icon} n="users" />Clients</a>
-        <button class=${['contrats', 'produits', 'rapports', 'documents', 'reglages'].includes(cur) ? 'on' : ''} onClick=${() => setPlus(!plus)}><${Icon} n="more" />Plus</button>
+        <button class=${['contrats', 'produits', 'rapports', 'documents', 'reglages', 'plateforme'].includes(cur) ? 'on' : ''} onClick=${() => setPlus(!plus)}><${Icon} n="more" />Plus</button>
       </nav>
       ${plus && html`<div class="morepop" onClick=${() => setPlus(false)}>
-        ${NAV.slice(3).map(([v, i, l]) => html`<a href=${'#/' + v}><${Icon} n=${i} />${l}</a>`)}</div>`}
+        ${nav.slice(3).map(([v, i, l]) => html`<a href=${'#/' + v}><${Icon} n=${i} />${l}</a>`)}</div>`}
     </div></div>`;
 }
 
@@ -90,7 +97,7 @@ function SansAcces() {
   };
   return html`<div class="login"><form class="box card stack" onSubmit=${go}>
     <h2 class="ptitle" style="font-size:1.6rem">Compte <em>sans accès</em></h2>
-    <p style="margin:0">Ton compte <b>${moi.session?.user?.email}</b> n'a pas d'accès pour le moment (pas encore de code, ou accès bloqué par l'administrateur).</p>
+    <p style="margin:0">Ton compte <b>${moi.session?.user?.email}</b> n'a pas d'accès pour le moment (pas encore de code, ou accès bloqué).</p>
     <label><span class="fl">Code d'accès</span><input class="inp" required autocapitalize="characters" autocomplete="off" placeholder="ex. AB7K-2QXM" value=${code} onInput=${e => setCode(e.target.value.toUpperCase())} /></label>
     ${msg && html`<div class="err">${msg}</div>`}
     <button class="btn pri block" disabled=${att}>${att ? 'Un instant…' : 'Valider le code'}</button>

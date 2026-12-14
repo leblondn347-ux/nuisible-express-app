@@ -8,3 +8,5 @@ export const SUPABASE_KEY = LOCAL
 export const VERSION = '1.0.0';
 // Identifiant de connexion Google (Contacts et Drive) : créé une fois dans Google Cloud, il n'est pas secret.
 export const GOOGLE_CLIENT_ID = '123096861420-t7b3ibnijn0gam9o7l7al1g87q2p1hkj.apps.googleusercontent.com';
+// Entreprise d'origine (Nuisible Express 34) : son logo sert de logo par défaut
+export const MAISON = 'a1b2c3d4-0000-4000-8000-000000000034';

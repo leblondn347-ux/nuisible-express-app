@@ -27,7 +27,7 @@ async function versDrive(d) {
     toast('Envoi vers Google Drive…');
     const nom = d.nom.includes('.') ? d.nom : d.nom + '.' + extOf(d.chemin);
     await envoyerDrive(await blobFichier('documents', d.chemin), nom);
-    toast('Envoyé dans ton Drive, dossier « Nuisible Express 34 (appli) »');
+    toast("Envoyé dans ton Drive, dans le dossier de l'appli");
   } catch (e) { erreur(e); }
 }
 function ChoixDrive({ fermer }) {
