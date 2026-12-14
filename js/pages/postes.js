@@ -1,6 +1,6 @@
 // Postes d'appâtage : plan (plan d'évacuation ou vue aérienne), relevés TC / PC / NC, état, appâts
 import { html, useState, useEffect, useRef, Icon, Chargement, Vide, Modal, ouvrir, Texte, Choix, TexteListe, Champ, Pastilles, Bascule, erreur, toast, confirmer, choisirFichier } from '../ui.js';
-import { sb, run, moi, ref, liste, produit, modifier, ajouter, ajouterPlusieurs, supprimer, envoyerFichier, urlFichier, cheminEntreprise } from '../db.js';
+import { enConsultation, sb, run, moi, ref, liste, produit, modifier, ajouter, ajouterPlusieurs, supprimer, envoyerFichier, urlFichier, cheminEntreprise } from '../db.js';
 import { adresseDe } from '../data.js';
 import { nomProduit } from './nouvelle.js';
 import { ETATS_POSTE, CATEGORIES_POSTE, fmtDate, reduireImage, uuid, cls, today, differe } from '../util.js';
@@ -26,7 +26,7 @@ export function OngletPostes({ d, p }) {
       run(sb.from('postes').select('*').eq('site_id', site.id).is('supprime_le', null).eq('actif', true).order('numero')),
     ]);
     let rv = await run(sb.from('releves_postes').select('*, releves_produits(*)').eq('passage_id', p.id));
-    if (!rv.length && po.length && !p.verrouille) {
+    if (!rv.length && po.length && !p.verrouille && !enConsultation()) {
       await run(sb.rpc('preparer_releves', { p_passage: p.id }));
       rv = await run(sb.from('releves_postes').select('*, releves_produits(*)').eq('passage_id', p.id));
     }

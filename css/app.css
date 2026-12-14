@@ -379,6 +379,8 @@ a.drow:hover .dn{color:var(--orange)}
 }
 @media print{.side,.topm,.bnav,.tabs{display:none!important}.shell{display:block}}
 .offline.demo{background:var(--orange-soft);color:var(--ink)}
+.offline.consult{background:#1f3a5f;color:#fff}.offline.consult .link{color:#ffd29a}
+.brand.nom-seul b{font-size:1.25rem;line-height:1.05;overflow-wrap:anywhere}.login .brand.nom-seul b{font-size:2rem}.topm .brand.nom-seul b{font-size:1rem}
 .mois{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;padding:10px}
 .mois .mh{text-align:center;font-size:.72rem;font-weight:700;color:var(--muted);text-transform:uppercase;padding:4px 0}
 .mois .mj{min-height:92px;border:1px solid var(--line);border-radius:10px;background:transparent;color:inherit;font:inherit;text-align:left;padding:6px;display:flex;flex-direction:column;gap:4px;cursor:pointer;overflow:hidden}

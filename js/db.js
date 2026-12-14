@@ -31,8 +31,18 @@ export async function run(p) {
 const estReseau = e => /Failed to fetch|NetworkError|Load failed|Pas de connexion/i.test(String(e && e.message || e));
 
 // ---------- Session et profil ----------
-export const moi = { session: null, profil: null, entreprise: null };
+export const moi = { session: null, profil: null, entreprise: null, plateforme: { proprietaire: false } };
 export const estAdmin = () => moi.profil?.role === 'admin';
+// Propriétaire de l'appli (page Plateforme) et consultation d'une autre entreprise en lecture seule
+export const estProprietaire = () => !!moi.plateforme?.proprietaire;
+export const enConsultation = () => !!moi.plateforme?.consultee;
+export const LECTURE_SEULE = 'Consultation en lecture seule : rien ne peut être modifié dans cette entreprise.';
+// Pendant une consultation, toute écriture est refusée avant même de partir (la base refuse aussi)
+const garde = (o, noms) => { if (enConsultation()) noms.forEach(m => { o[m] = () => { throw new Error(LECTURE_SEULE); }; }); return o; };
+const fromBase = sb.from.bind(sb), rpcBase = sb.rpc.bind(sb), stockBase = sb.storage.from.bind(sb.storage);
+sb.from = t => garde(fromBase(t), ['insert', 'update', 'upsert', 'delete']);
+sb.rpc = (fn, args, o) => { if (enConsultation() && !/^plateforme_/.test(fn)) throw new Error(LECTURE_SEULE); return rpcBase(fn, args, o); };
+sb.storage.from = b => garde(stockBase(b), ['upload', 'update', 'remove', 'move', 'copy']);
 
 // ---------- Listes de référence (gardées sur le téléphone pour le hors connexion) ----------
 export const ref = { prestations: [], nuisibles: [], listes: {}, produits: [], prodNuis: [], modeles: {}, profils: [] };
@@ -58,16 +68,21 @@ export async function chargerRef() {
       run(sb.from('entreprises').select('*').limit(1)),
       run(sb.from('profils').select('*')),
     ]);
-    Object.assign(ref, { prestations: pr, nuisibles: nu, produits: po, prodNuis: pn, profils: pf, listes: {}, modeles: {} });
+    moi.plateforme = await rpcBase('plateforme_moi').then(r => r.data || { proprietaire: false }, () => ({ proprietaire: false }));
+    // L'équipe = les comptes de l'entreprise affichée (le propriétaire n'apparaît jamais chez une autre entreprise)
+    Object.assign(ref, { prestations: pr, nuisibles: nu, produits: po, prodNuis: pn, profils: pf.filter(p => p.entreprise_id === en[0]?.id), listes: {}, modeles: {} });
     li.forEach(l => (ref.listes[l.liste] ||= []).push(l.valeur));
     mo.forEach(m => (ref.modeles[m.code] = m));
     moi.entreprise = en[0] || null;
     moi.profil = pf.find(p => p.id === moi.session?.user?.id) || moi.profil;
-    try { localStorage.setItem('ne34-ref', JSON.stringify({ ref, entreprise: moi.entreprise, profil: moi.profil })); } catch (e) { }
+    try {
+      localStorage.setItem('ne34-ref', JSON.stringify({ ref, entreprise: moi.entreprise, profil: moi.profil, plateforme: moi.plateforme }));
+      if (moi.entreprise && !enConsultation()) localStorage.setItem('ne34-marque', JSON.stringify({ nom: moi.entreprise.nom, id: moi.entreprise.id }));
+    } catch (e) { }
   } catch (e) {
     const c = JSON.parse(localStorage.getItem('ne34-ref') || 'null');
     if (!c) throw e;
-    Object.assign(ref, c.ref); moi.entreprise = c.entreprise; moi.profil = c.profil;
+    Object.assign(ref, c.ref); moi.entreprise = c.entreprise; moi.profil = c.profil; moi.plateforme = c.plateforme || { proprietaire: false };
   }
   avertir();
 }
@@ -122,6 +137,7 @@ const ecouteursEnreg = new Set();
 export const onEnreg = f => { ecouteursEnreg.add(f); return () => ecouteursEnreg.delete(f); };
 export const signalEnreg = etat => ecouteursEnreg.forEach(f => f(etat));
 async function ecrire(op) {
+  if (enConsultation()) { signalEnreg('err'); throw new Error(LECTURE_SEULE); }
   signalEnreg('att');
   if (fileLire().length) { fileEcrire([...fileLire(), op]); vider(); signalEnreg('file'); return null; }
   try { const r = await executer(op); signalEnreg('ok'); return r; }
@@ -129,7 +145,7 @@ async function ecrire(op) {
 }
 let enCours = false;
 export async function vider() {
-  if (enCours || !navigator.onLine) return;
+  if (enCours || !navigator.onLine || enConsultation()) return;
   enCours = true;
   try {
     let f = fileLire();
@@ -156,6 +172,7 @@ export const corbeille = (table, id) => modifier(table, id, { supprime_le: new D
 export const cheminEntreprise = (...parts) => [moi.profil?.entreprise_id || moi.entreprise?.id, ...parts].join('/');
 export async function envoyerFichier(bucket, path, blob, contentType) {
   contentType ||= blob.type || 'application/octet-stream';
+  if (enConsultation()) throw new Error(LECTURE_SEULE);
   try {
     await run(sb.storage.from(bucket).upload(path, blob, { upsert: true, contentType }));
   } catch (e) {
@@ -183,4 +200,12 @@ export async function blobFichier(bucket, path) {
   const { data, error } = await sb.storage.from(bucket).download(path);
   if (error) throw new Error(trad(error));
   return data;
+}
+
+// Change d'entreprise affichée (propriétaire seul) : vide les copies locales pour ne rien mélanger
+export async function consulter(id) {
+  if (enAttente()) throw new Error("Des modifications attendent encore d'être envoyées : patiente qu'elles partent.");
+  await run(rpcBase('plateforme_consulter', { p_entreprise: id }));
+  Object.keys(localStorage).filter(k => k === 'ne34-ref' || k.startsWith('ne34-c-')).forEach(k => localStorage.removeItem(k));
+  location.hash = id ? '#/accueil' : '#/plateforme'; location.reload();
 }

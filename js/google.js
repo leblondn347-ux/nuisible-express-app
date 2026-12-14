@@ -1,7 +1,8 @@
 // Connexion au compte Google de l'utilisateur (Contacts et Drive), directement depuis le navigateur.
 // Une fenêtre Google s'ouvre, l'utilisateur accepte, et l'appli reçoit une autorisation valable 1 heure.
 // Rien n'est stocké sur un serveur : l'autorisation reste dans ce navigateur.
-import { GOOGLE_CLIENT_ID } from './config.js';
+import { GOOGLE_CLIENT_ID, MAISON } from './config.js';
+import { moi } from './db.js';
 
 export const SCOPE_CONTACTS = 'https://www.googleapis.com/auth/contacts.readonly';
 export const SCOPE_DRIVE = 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file';
@@ -103,7 +104,8 @@ export async function telechargerDrive(f) {
 
 // Range l'appli dans un dossier « Nuisible Express 34 (appli) » de Mon Drive
 async function dossierAppli(token) {
-  const nom = 'Nuisible Express 34 (appli)';
+  const e = moi.entreprise || {};
+  const nom = (e.id && e.id !== MAISON && e.demo_de !== MAISON ? e.nom : 'Nuisible Express 34') + ' (appli)';
   const u = 'https://www.googleapis.com/drive/v3/files?' + new URLSearchParams({
     q: `name = '${nom}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`, fields: 'files(id)' });
   const l = (await (await appel(token, u)).json()).files || [];
