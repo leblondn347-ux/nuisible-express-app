@@ -3,7 +3,7 @@ import { html, render, useState, useEffect, Icon, Chargement, toast, aller, erre
 import { sb, moi, chargerRef, estAdmin, estProprietaire, enConsultation, consulter, onFile, enAttente, vider, urlFichier, onEnreg } from './db.js';
 import { MAISON } from './config.js';
 import { Plateforme } from './pages/plateforme.js';
-import { cls } from './util.js';
+import { cls, toutEnvoyer } from './util.js';
 import { Connexion, NouveauMotDePasse } from './pages/connexion.js';
 import { Accueil } from './pages/accueil.js';
 import { Planning } from './pages/planning.js';
@@ -162,10 +162,19 @@ render(html`<${App} />`, document.getElementById('root'));
 
 // Appli installable et utilisable hors connexion
 if ('serviceWorker' in navigator && !['localhost', '127.0.0.1'].includes(location.hostname)) {
-  navigator.serviceWorker.register('sw.js').then(reg => {
+  // Dès qu'une nouvelle version prend la main, la page se recharge : plus besoin de fermer l'appli deux fois
+  const avaitVersion = !!navigator.serviceWorker.controller;
+  let recharge = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!avaitVersion || recharge || enAttente() > 0) return;
+    recharge = true; toutEnvoyer(); setTimeout(() => location.reload(), 400);
+  });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    reg.update().catch(() => { });
+    addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => { }); });
     reg.addEventListener('updatefound', () => {
       const n = reg.installing;
-      n?.addEventListener('statechange', () => { if (n.state === 'installed' && navigator.serviceWorker.controller) toast('Nouvelle version installée : elle sera active au prochain démarrage.'); });
+      n?.addEventListener('statechange', () => { if (n.state === 'installed' && navigator.serviceWorker.controller) toast('Nouvelle version installée.'); });
     });
   }).catch(() => { });
 }
