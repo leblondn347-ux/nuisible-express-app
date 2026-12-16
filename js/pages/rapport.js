@@ -4,7 +4,7 @@ import { sb, run, moi, prestation, ajouter, envoyerFichier, cheminEntreprise, ur
 import { ListeDocuments, TYPES_RAPPORT } from './documents.js';
 import { valeursTexte, adresseDe, texteType } from '../data.js';
 import { fmtDate, fmtDateTime, telecharger, fileSafe, mailHref, dayKey, uuid, cls, extOf } from '../util.js';
-import { pdfRapport, pdfDelai } from '../pdf.js';
+import { pdfRapport } from '../pdf.js';
 
 export const nomRapport = (d, p) => [d.client.nom_affiche, dayKey(p.depart_le || p.arrivee_le || p.debut_prevu || new Date()), p.facture_abby || d.dossier.facture_abby].filter(Boolean).join(' – ');
 
@@ -30,7 +30,7 @@ export function OngletRapport({ d, p, majTout, recharger }) {
     const fichiers = [];
     const b = await pdfRapport(d, p);
     fichiers.push({ blob: b, nom: (avis ? 'Avis de passage – ' : '') + nom + '.pdf', type: avis ? 'Avis de passage' : 'Rapport' });
-    if (p.delai_rentree_requis && p.delai_rentree) fichiers.push({ blob: await pdfDelai(d, p), nom: 'Fiche délai de rentrée – ' + nom + '.pdf', type: 'Fiche délai de rentrée' });
+    // Le délai de rentrée est inclus à la fin du rapport (plus de fiche PDF séparée)
     return fichiers;
   };
   const apercu = async () => {

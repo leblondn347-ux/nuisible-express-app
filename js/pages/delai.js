@@ -5,7 +5,6 @@ import { adresseDe } from '../data.js';
 import { nomProduit } from './nouvelle.js';
 import { Signature } from './signature.js';
 import { fmtDate, fmtTime, dayKey, timeKey, telecharger, fileSafe } from '../util.js';
-import { pdfDelai } from '../pdf.js';
 
 export function valeursDelai(d, p) {
   const { dossier, client, site } = d;
@@ -46,13 +45,12 @@ export function OngletDelai({ d, p, maj, majTout }) {
       setV(n); await majTout({ delai_rentree: n }); toast('Signature enregistrée');
     } catch (er) { erreur(er); }
   };
-  const pdf = async () => { try { const b = await pdfDelai(d, { ...p, delai_rentree: v }); telecharger(b, `Fiche-delai-rentree_${fileSafe(d.client.nom_affiche)}_${v.date}.pdf`); } catch (er) { erreur(er); } };
   const urg = ref.modeles.delai_rentree_urgence?.contenu || 'Urgence : SAMU 15 - Centre antipoison (Marseille) 04 91 75 25 25 - Produits : FDS disponibles sur demande';
   const eng = ref.modeles.delai_rentree_engagement?.contenu || '';
   return html`<div class="stack fiche" style="margin-top:18px">
     <div class="card fhead"><div><b style="font-family:var(--f-head);text-transform:uppercase">Fiche d'intervention et consignes de sécurité</b>
       <div class="small muted">${e.nom || ''} · Certibiocide N° ${e.numero_certibiocide || '—'}</div></div>
-      <button class="btn pri sm" onClick=${pdf}><${Icon} n="dl" />PDF (2 exemplaires)</button></div>
+      <div class="small muted" style="margin-top:6px">Ces consignes et les signatures sont ajoutées automatiquement à la fin du rapport d'intervention.</div></div>
     <div class="card"><div class="form" style="grid-template-columns:repeat(3,1fr)">
       <${Texte} label="Date" type="date" value=${v.date} onInput=${set('date')} /><${Texte} label="Heure d'intervention" type="time" value=${v.heure} onInput=${set('heure')} />
       <${Texte} label="Facture / devis n°" value=${v.facture_devis} onInput=${set('facture_devis')} /></div></div>
