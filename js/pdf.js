@@ -211,6 +211,8 @@ export async function pdfRapport(d, p) {
     if (p.recommandations) { o.section('Recommandations'); o.para(p.recommandations); }
     if (p.conclusion) { o.section('Conclusion'); o.para(p.conclusion); }
   }
+  // Délai de rentrée et consignes de sécurité (remplace l'ancienne fiche PDF séparée)
+  if (!avis && p.delai_rentree_requis && p.delai_rentree) await sectionDelai(o, d, p);
   const suivant = autres.find(x => x.numero > p.numero && ['a_planifier', 'planifie'].includes(x.statut));
   if (suivant || p.a_prevoir_prochain) {
     o.section('Prochain passage');
@@ -232,6 +234,34 @@ export async function pdfRapport(d, p) {
   o.y += 38;
   pieds(o);
   return pdf.output('blob');
+}
+
+// ---------- Délai de rentrée : section à la fin du rapport ----------
+async function sectionDelai(o, d, p) {
+  const { pdf, M } = o, v = valeursDelai(d, p);
+  const urg = ref.modeles.delai_rentree_urgence?.contenu || 'Urgence : SAMU 15 - Centre antipoison - Produits : FDS disponibles sur demande';
+  const eng = ref.modeles.delai_rentree_engagement?.contenu || '';
+  o.section('Délai de rentrée et consignes de sécurité');
+  o.kv([['Type de prestation', v.type_prestation], ['Mode d\'application', (v.modes || []).join(', ')], ['Nuisible(s) ciblé(s)', v.nuisibles], ['Zones traitées', v.zones], ['Produit(s) utilisé(s)', v.produits]]);
+  const retour = v.heure_retour || heureRetour(v.heure, v.delai_heures);
+  const lignes = [`DÉLAI DE RENTRÉE : ne pas pénétrer dans les zones traitées avant ${v.delai_heures || '____'} heures${retour ? ` (heure de retour autorisée : ${retour})` : ''}.`,
+    `AÉRATION : à votre retour, aérer obligatoirement les pièces pendant ${v.aeration_min || '____'} minutes.`];
+  const prec = [...(v.precautions || []), v.autre].filter(Boolean);
+  if (prec.length) lignes.push('PRÉCAUTIONS : ' + prec.join(' ; ') + '.');
+  const h = lignes.reduce((s, l) => s + o.hauteur(l, o.cw - 8, 9) + 2, 0) + 4;
+  o.place(h + 2);
+  pdf.setDrawColor(...OR); pdf.setLineWidth(0.6); pdf.roundedRect(M, o.y, o.cw, h, 1.5, 1.5, 'S');
+  let y = o.y + 3;
+  lignes.forEach((l, i) => { y += o.txt(l, M + 4, y, { size: 9, bold: i < 2, color: i === 0 ? OR : NOIR, w: o.cw - 8 }) + 2; });
+  o.y += h + 3;
+  o.para(urg, { size: 8.5, color: [179, 38, 30] });
+  if (eng) o.para(eng, { size: 8, color: GRIS });
+  // Signature du client sur les consignes (si elle diffère de celle du rapport)
+  const sc = await image('signatures', v.signature_client_chemin, 600, false);
+  if (sc && v.signature_client_chemin !== p.signature_client_chemin) {
+    o.place(30); o.txt(`Consignes lues et approuvées par le client${v.signataire ? ' : ' + v.signataire : ''}`, M, o.y, { size: 8, bold: true });
+    const hh = 20, ww = Math.min(60, hh * sc.w / sc.h); pdf.addImage(sc.data, 'PNG', M, o.y + 4, ww, ww * sc.h / sc.w); o.y += 26;
+  }
 }
 
 // ---------- Fiche délai de rentrée : 2 exemplaires sur une page A4 paysage ----------
