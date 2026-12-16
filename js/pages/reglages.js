@@ -181,7 +181,7 @@ const nouveauCode = () => { const r = crypto.getRandomValues(new Uint8Array(8));
 const lienAppli = () => location.origin + location.pathname;
 
 async function partagerCode(c) {
-  const texte = `Bonjour, voici ton accès à l'appli ${moi.entreprise?.nom || 'Nuisible Express 34'}${c.espace === 'demo' ? ' (démonstration)' : ''} :\n1. Ouvre ${lienAppli()}\n2. Clique sur « Créer mon compte »\n3. Tape ton e-mail, un mot de passe et le code : ${c.code}`;
+  const texte = `Bonjour, voici ton accès à l'appli ${moi.entreprise?.nom || ''}${c.espace === 'demo' ? ' (démonstration)' : ''} :\n1. Ouvre ${lienAppli()}\n2. Clique sur « Créer mon compte »\n3. Tape ton e-mail, un mot de passe et le code : ${c.code}`;
   if (navigator.share) { try { await navigator.share({ text: texte }); return; } catch (e) { if (e.name === 'AbortError') return; } }
   try { await navigator.clipboard.writeText(texte); toast('Message copié : colle-le dans un SMS ou un e-mail'); } catch (e) { toast(texte); }
 }
@@ -262,7 +262,7 @@ function Outils() {
         while (true) { const { data, error } = await sb.from(t).select('*').range(i, i + 999); if (error) { if (/permission|row-level/.test(error.message)) break; throw error; } rows.push(...data); if (data.length < 1000) break; i += 1000; }
         out[t] = rows; setAtt(`Sauvegarde : ${t}…`);
       }
-      telecharger(new Blob([JSON.stringify(out)], { type: 'application/json' }), `sauvegarde-nuisible-express-${today()}.json`);
+      telecharger(new Blob([JSON.stringify(out)], { type: 'application/json' }), `sauvegarde-${today()}.json`);
       localStorage.setItem('ne34-derniere-sauvegarde', today()); toast('Sauvegarde téléchargée');
     } catch (e) { erreur(e); }
     setAtt(null);

@@ -51,7 +51,7 @@ export function OngletDelai({ d, p, maj, majTout }) {
   const eng = ref.modeles.delai_rentree_engagement?.contenu || '';
   return html`<div class="stack fiche" style="margin-top:18px">
     <div class="card fhead"><div><b style="font-family:var(--f-head);text-transform:uppercase">Fiche d'intervention et consignes de sécurité</b>
-      <div class="small muted">${e.nom || 'Nuisible Express 34'} · Certibiocide N° ${e.numero_certibiocide || '—'}</div></div>
+      <div class="small muted">${e.nom || ''} · Certibiocide N° ${e.numero_certibiocide || '—'}</div></div>
       <button class="btn pri sm" onClick=${pdf}><${Icon} n="dl" />PDF (2 exemplaires)</button></div>
     <div class="card"><div class="form" style="grid-template-columns:repeat(3,1fr)">
       <${Texte} label="Date" type="date" value=${v.date} onInput=${set('date')} /><${Texte} label="Heure d'intervention" type="time" value=${v.heure} onInput=${set('heure')} />
