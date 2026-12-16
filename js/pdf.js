@@ -79,7 +79,8 @@ async function entete(o, titre, sousTitre) {
   const { pdf, M, W } = o, e = moi.entreprise || {};
   const logo = await logoEntreprise(e, 600);
   if (logo) { const h = Math.min(20, 50 * logo.h / logo.w); pdf.addImage(logo.data, logo.fmt, M, M, h * logo.w / logo.h, h); }
-  else { o.txt('NUISIBLE', M, M, { size: 20, bold: true, color: OR }); o.txt('EXPRESS 34', M, M + 8, { size: 15, bold: true }); }
+  else if (e.id === MAISON || e.demo_de === MAISON) { o.txt('NUISIBLE', M, M, { size: 20, bold: true, color: OR }); o.txt('EXPRESS 34', M, M + 8, { size: 15, bold: true }); }
+  else o.txt((e.nom || '').toUpperCase(), M, M + 2, { size: 15, bold: true, color: OR, w: o.cw / 2 }); // sans logo : le nom de l'entreprise
   const infos = [e.nom, adresseDe(e), [e.telephone, e.email].filter(Boolean).join(' · '), e.siret && 'SIRET ' + e.siret, e.numero_certibiocide && 'Certibiocide N° ' + e.numero_certibiocide].filter(Boolean);
   infos.forEach((l, i) => o.txt(l, W - M, M + i * 3.6, { size: 7.5, color: i ? GRIS : NOIR, bold: !i, align: 'right' }));
   o.y = M + 24;
@@ -248,7 +249,8 @@ export async function pdfDelai(d, p) {
     const t = (s, x, yy, opt) => o.txt(s, x, yy, opt);
     t(titre, x0 + cw / 2, y, { size: 7, bold: true, color: GRIS, align: 'center' }); y += 5;
     if (logo) pdf.addImage(logo.data, logo.fmt, x0, y, 18 * logo.w / logo.h > 30 ? 30 : 18 * logo.w / logo.h, 18 * logo.w / logo.h > 30 ? 30 * logo.h / logo.w : 18);
-    else { t('NUISIBLE', x0, y, { size: 11, bold: true, color: OR }); t('EXPRESS 34', x0, y + 4.5, { size: 9, bold: true }); }
+    else if (e.id === MAISON || e.demo_de === MAISON) { t('NUISIBLE', x0, y, { size: 11, bold: true, color: OR }); t('EXPRESS 34', x0, y + 4.5, { size: 9, bold: true }); }
+    else t((e.nom || '').toUpperCase(), x0, y + 1, { size: 9, bold: true, color: OR, w: 34 }); // sans logo : le nom de l'entreprise
     t("FICHE D'INTERVENTION", x0 + cw / 2 + 8, y, { size: 11, bold: true, align: 'center' });
     t('ET CONSIGNES DE SÉCURITÉ', x0 + cw / 2 + 8, y + 4.6, { size: 9, bold: true, align: 'center' });
     t((e.nom || '').toUpperCase(), x0 + cw / 2 + 8, y + 9.4, { size: 7, align: 'center' });

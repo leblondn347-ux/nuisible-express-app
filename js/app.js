@@ -1,4 +1,4 @@
-// Nuisible Express 34 : point d'entrée de l'application
+// Point d'entrée de l'application
 import { html, render, useState, useEffect, Icon, Chargement, toast, aller, erreur } from './ui.js';
 import { sb, moi, chargerRef, estAdmin, estProprietaire, enConsultation, consulter, onFile, enAttente, vider, urlFichier, onEnreg } from './db.js';
 import { MAISON } from './config.js';
@@ -15,6 +15,19 @@ import { Rapports, Documents } from './pages/documents.js';
 import { Contrats, FicheContrat } from './pages/contrats.js';
 import { Reglages, Registre } from './pages/reglages.js';
 import { ImportAgenda } from './pages/import-agenda.js';
+
+// Identité de l'appli (onglet, icônes, appli installée) : Nuisible Express 34 sur les appareils de NE34, neutre partout ailleurs.
+// Elle suit l'entreprise du compte, jamais celle consultée sur la page Plateforme.
+function identite(nom) {
+  let m = null; try { m = JSON.parse(localStorage.getItem('ne34-marque') || 'null'); } catch (e) { }
+  const ne = m?.id === MAISON, lien = (sel, h) => { const l = document.querySelector(sel); if (l && l.getAttribute('href') !== h) l.setAttribute('href', h); };
+  lien('link[rel=manifest]', ne ? 'manifest.webmanifest' : 'manifest-app.webmanifest');
+  lien('link[rel=icon][sizes="32x32"]', ne ? 'icons/ne34-favicon-32.png' : 'icons/app-favicon-32.png');
+  lien('link[rel=icon][sizes="192x192"]', ne ? 'icons/ne34-192.png' : 'icons/app-192.png');
+  lien('link[rel=apple-touch-icon]', ne ? 'icons/ne34-apple-touch.png' : 'icons/app-apple-touch.png');
+  document.title = nom || (ne ? 'Nuisible Express 34' : 'Gestion des interventions');
+}
+identite();
 
 const ROUTES = {
   accueil: Accueil, planning: Planning, clients: Clients, client: FicheClient, nouvelle: NouvelleIntervention,
@@ -118,6 +131,7 @@ function App() {
       if (!session) { moi.profil = null; setEtat('connexion'); return; }
       try {
         await chargerRef();
+        identite((moi.entreprise?.nom || '').split(' - ')[0]);
         if (!moi.profil) {
           const { data } = await sb.from('profils').select('*').eq('id', session.user.id).maybeSingle();
           moi.profil = data;
