@@ -45,6 +45,7 @@ export function Accueil() {
   const lienRappel = r => r.passage_id ? '#/intervention/' + r.passage_id : r.contrat_id ? '#/contrat/' + r.contrat_id : r.type === 'certibiocide' ? '#/reglages' : null;
 
   return html`
+    ${moi.entreprise?.nom && html`<div class="ent-accueil">${moi.entreprise.nom.split(' - ')[0]}</div>`}
     <${Titre} sur=${html`<i>●</i> ${fmtDateLong(new Date())}`} em=${prenom ? prenom + ' !' : ''}>Bonjour${prenom ? '' : ' !'}<//>
     <${FiltreTech} valeur=${qui} onChange=${setQui} />
     ${mat.length > 0 && html`<div class="band"><div class="t">À prendre ce matin</div><ul>${mat.map(m => html`<li>${m}</li>`)}</ul></div>`}

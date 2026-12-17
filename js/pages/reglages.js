@@ -188,7 +188,7 @@ async function partagerCode(c) {
 
 function Equipe() {
   const [d, recharger] = useCharge(async () => ({
-    profils: (await run(sb.from('profils').select('*'))).filter(p => p.entreprise_id === moi.entreprise?.id),
+    profils: (await run(sb.from('profils').select('*'))).filter(p => p.entreprise_id === moi.entreprise?.id && !p.supprime_le),
     codes: await run(sb.from('codes_acces').select('*').order('cree_le', { ascending: false })),
     inv: await run(sb.from('invitations').select('*').order('cree_le', { ascending: false })),
   }));
@@ -203,6 +203,11 @@ function Equipe() {
     try { await run(sb.from('codes_acces').update({ actif: !c.actif }).eq('id', c.id)); recharger(); toast(c.actif ? 'Code bloqué' : 'Code débloqué'); } catch (e) { erreur(e); }
   };
   const comptes = id => d.profils.filter(p => p.code_acces_id === id);
+  // Retirer un compte : il n'a plus accès et disparaît des listes (ses interventions passées restent à son nom)
+  const retirer = async p => {
+    if (!await confirmer(`Supprimer le compte de ${nomP(p)} (${p.email}) ? Il n'aura plus accès à l'appli, même avec un code. Ses interventions passées restent dans l'historique.`, { titre: 'Supprimer le compte', oui: 'Supprimer', danger: true })) return;
+    try { await run(sb.from('profils').update({ actif: false, supprime_le: new Date().toISOString() }).eq('id', p.id)); await chargerRef(); recharger(); toast('Compte supprimé'); } catch (e) { erreur(e); }
+  };
   const nomP = p => [p.prenom, p.nom].filter(Boolean).join(' ') || p.email;
   const libCode = id => d.codes.find(c => c.id === id)?.libelle;
   return html`<div class="grid2e" style="margin-top:16px">
@@ -221,7 +226,8 @@ function Equipe() {
           <button class="btn sm" onClick=${() => partagerCode(c)}>Envoyer</button>
           <button class=${'btn sm ' + (c.actif ? 'ghost' : 'pri')} onClick=${() => basculer(c)}>${c.actif ? 'Bloquer' : 'Débloquer'}</button></div></div>`)}
     </div>
-    <div class="card"><div class="ch"><h3>Comptes</h3></div>${d.profils.map(p => html`<div class="lieu"><div><b>${nomP(p)}</b><div class="small muted">${p.email} · ${p.role === 'admin' ? 'Administrateur' : 'Technicien'}${p.code_acces_id ? ' · code « ' + (libCode(p.code_acces_id) || '?') + ' »' : ''}${p.actif ? '' : ' · bloqué'}</div></div></div>`)}
+    <div class="card"><div class="ch"><h3>Comptes</h3></div>${d.profils.map(p => html`<div class="lieu" style="align-items:center;gap:10px"><div style="flex:1;min-width:0"><b>${nomP(p)}</b><div class="small muted">${p.email} · ${p.role === 'admin' ? 'Administrateur' : 'Technicien'}${p.code_acces_id ? ' · code « ' + (libCode(p.code_acces_id) || '?') + ' »' : ''}${p.actif ? '' : ' · bloqué'}</div></div>
+        ${p.id !== moi.profil?.id && html`<button class="btn sm ghost" onClick=${() => retirer(p)}><${Icon} n="trash" />Supprimer</button>`}</div>`)}
       ${d.inv.length > 0 && html`<h4 style="margin:14px 0 4px">Anciennes invitations par e-mail</h4>${d.inv.map(i => html`<div class="small">${i.email} · ${i.utilisee_le ? 'compte créé le ' + fmtDate(i.utilisee_le) : 'en attente'}</div>`)}`}</div></div>`;
 }
 
