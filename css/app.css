@@ -379,6 +379,7 @@ a.drow:hover .dn{color:var(--orange)}
 }
 @media print{.side,.topm,.bnav,.tabs{display:none!important}.shell{display:block}}
 .offline.demo{background:var(--orange-soft);color:var(--ink)}
+.ent-accueil{font-family:var(--f-head);font-weight:900;text-transform:uppercase;color:var(--orange);font-size:1.5rem;line-height:1.1;letter-spacing:-.01em;margin:0 0 6px}
 .offline.consult{background:#1f3a5f;color:#fff}.offline.consult .link{color:#ffd29a}
 .brand.nom-seul b{font-size:1.25rem;line-height:1.05;overflow-wrap:anywhere}.login .brand.nom-seul b{font-size:2rem}.topm .brand.nom-seul b{font-size:1rem}
 .mois{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;padding:10px}
